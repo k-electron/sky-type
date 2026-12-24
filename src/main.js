@@ -68,9 +68,10 @@ function onEvent(type, e) {
     lean += (key.hand === 'L' ? -1 : key.hand === 'R' ? 1 : 0) * 0.25;
   }
   if (type === 'dud') {
-    const key = KEY[e.code];
-    const hand = key.hand === 'B' ? 'R' : key.hand;
-    weapons.dud({ ...keyInWorld(layout, e.code), hand });
+    // Fire from the side that keeps the beam clear of the waiting ship, so a miss never crosses it.
+    const p = keyInWorld(layout, e.code);
+    const hand = p.x < keyInWorld(layout, e.expected.code).x ? 'L' : 'R';
+    weapons.dud({ ...p, hand });
     cockpit.recoil(hand);
     keyboard.wrong(e.code);
     audio.dud();

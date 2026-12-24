@@ -47,7 +47,7 @@ export class Run {
   /** Returns 'hit' | 'queued' | 'dud' | 'ignored'. */
   press(code) {
     const key = KEY[code];
-    if (!key?.types) return 'ignored';
+    if (!key?.fires) return 'ignored';
     if (this.phase === 'intro') {
       // An eager start is kept as the first ship closes in. Nothing here counts against you.
       if (this.front <= -1 || code !== this.expected?.code) return 'ignored';

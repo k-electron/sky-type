@@ -30,7 +30,10 @@ html, body { height: 100%; overflow: hidden; background: var(--void); color: var
 .strip .next { font-size: .62em; color: #7488ad; }
 .bar { position: relative; height: 4px; width: calc(var(--u) * 9); margin-top: calc(var(--u) * .3); background: #1b1838; border-radius: 2px; }
 .bar em { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: var(--cyan); transform-origin: 0 0; transform: scaleX(0); border-radius: 2px; }
-.bar u { position: absolute; top: -4px; width: 2px; height: 11px; background: var(--pink); box-shadow: 0 0 8px var(--pink); left: 0; }
+.bar u { position: absolute; top: -5px; width: 3px; height: 14px; text-decoration: none; transition: left .12s linear; background: var(--pink); box-shadow: 0 0 8px var(--pink); left: 0; }
+
+.bar s { position: absolute; top: 15px; left: 50%; transform: translateX(-50%); text-decoration: none; font-size: max(12px, calc(var(--u) * .23)); line-height: 1; color: #ff8dbb; text-shadow: 0 0 6px #000, 0 0 3px #000; }
+.bar u[hidden] { display: none; }
 
 .screen { position: absolute; isolation: isolate; left: 0; right: 0; top: 0; height: 53%; display: flex; flex-direction: column; align-items: center; justify-content: center;
   text-align: center; gap: calc(var(--u) * .26); opacity: 0; visibility: hidden; transition: opacity .3s, visibility 0s .3s; padding: 0 24px; }

@@ -68,8 +68,9 @@ test('modifiers and backspace are inert, and intro presses are not punished', ()
   run.start();
   assert.equal(run.press('KeyX'), 'ignored');
   while (run.phase === 'intro') run.update(1 / 60);
-  for (const c of ['ShiftLeft', 'Backspace', 'Enter', 'Tab', 'F5']) assert.equal(run.press(c), 'ignored');
+  for (const c of ['ShiftLeft', 'Backspace', 'CapsLock', 'AltLeft', 'F5']) assert.equal(run.press(c), 'ignored');
   assert.equal(run.duds, 0);
+  assert.equal(run.press('Enter'), 'dud');
 });
 
 test('a full level at 150 wpm loses nothing and front never passes head', () => {

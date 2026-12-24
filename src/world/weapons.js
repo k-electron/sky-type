@@ -30,7 +30,8 @@ void main() {
   vUv = vec2(position.x * 2., position.y + .5);
   if (vAge < 0. || vAge >= 1.) { gl_Position = vec4(2., 2., 2., 1.); return; }
   float swell = aHue.a < .5 ? 1. - .5 * vAge * vAge : 1.;
-  gl_Position = line(aA, aB, vUv.y, vUv.x, aLife.z * .34 * swell, aLife.z * swell);
+  float tip = aHue.a > .5 && aB.z < -20. ? 4. : 1.; // the stray half still reads in the distance
+  gl_Position = line(aA, aB, vUv.y, vUv.x, aLife.z * .34 * swell, aLife.z * swell * tip);
 }`;
 const beamFrag = /* glsl */ `
 uniform float uNow; varying vec2 vUv; varying vec4 vHue; varying float vAge; varying float vSeed;
@@ -45,13 +46,12 @@ void main() {
     float body = exp(-x * x * 9.) * ripple;
     float fade = 1. - vAge * vAge;
     col = (vHue.rgb * body * 1.25 + vec3(1.) * core * .6) * fade * fall(.86, 1., x);
-  } else { // dud: a stuttering, underpowered dribble that is breaking up as it goes
-    float cell = floor(y * 15. - vAge * 5.);
-    float on = step(.42 + .4 * y, hash(cell));
-    float dash = fall(.2, .5, abs(fract(y * 15. - vAge * 5.) - .5));
-    float reach = step(y, vAge * 4.);
-    float line = fall(.1, .55, x + .25 * (hash(cell + 7.) - .5));
-    col = vHue.rgb * line * on * dash * reach * (1. - vAge) * 1.5;
+  } else { // dud: a ragged red discharge that rips past the empty key, then crumbles from the gun outwards
+    float cell = floor(y * 13.);
+    float bent = abs(vUv.x + .42 * sin(y * 31. + vSeed * 9. - vAge * 6.) * sin(y * 73. + vAge * 9.));
+    float there = step(y, vAge * 6.) * step((vAge - .35) * 1.55, y + .3 * (hash(cell) - .5));
+    float flick = .7 + .3 * step(.4, hash(cell + floor(vAge * 14.) * 3.));
+    col = (vec3(2.6, .10, .12) * exp(-bent * bent * 11.) + vec3(.9, .34, .26) * fall(.04, .2, bent)) * fall(.8, 1., x) * there * flick * (1. - .5 * vAge);
   }
   gl_FragColor = vec4(col, 1.);
 }`;
@@ -284,10 +284,10 @@ export function createWeapons({ scene, layout: first }) {
     },
 
     dud({ x, y, h, hand }) {
-      // Two thin pieces: gun to the empty key, then on down that key's own lane, dying as it goes.
+      // Two pieces: gun to the empty key, then on down that key's own lane, dying as it goes.
       const z = -RANGE;
-      beam(muzzle(layout, hand), x, y, z, DEAD, 1, h * 0.1, 0.32);
-      beam({ x, y, z }, x, y, z * 7, DEAD, 1, h * 0.12, 0.5, 0.06);
+      beam(muzzle(layout, hand), x, y, z, DEAD, 1, h * 0.34, 0.34);
+      beam({ x, y, z }, x, y, z * 9, DEAD, 1, h * 0.34, 0.4, 0.04);
       burst(x, y, z, h, h, h * 0.18, 0, DEAD, 1, 0.3);
       c.setRGB(0.32, 0.3, 0.36);
       for (let k = 0; k < (calm ? 4 : 9); k++) spark(x + rnd(0.1) * h, y + rnd(0.1) * h, z, rnd(2.4) * h, rnd(2.4, -1) * h, -rnd(26, 6), k % 3 ? c : DEAD, 0, rnd(0.5, 0.25), h * 0.028, 3);

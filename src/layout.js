@@ -48,6 +48,9 @@ export const KEYS = ROWS.flatMap((row, r) => {
     const key = { code, label, shifted: shifted ?? null, row: r, x, y: r, w, h: 1, ...fingerOf[code] };
     // Keys that can be typed into the level. The rest are inert, not mistakes.
     key.types = w === 1 || code === 'Backslash' || code === 'Space';
+    // Enter and Tab are easy to hit by mistake, so they fire (and miss) too. Backspace and
+    // modifiers are reflexes, not attempts, and stay inert.
+    key.fires = key.types || code === 'Enter' || code === 'Tab';
     key.color = FINGER_COLORS[key.finger];
     x += w;
     return key;

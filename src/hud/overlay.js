@@ -8,7 +8,7 @@ const esc = (c) => ({ '<': '&lt;', '&': '&amp;' }[c] ?? c);
 export function createOverlay(root, { level, on }) {
   const top = el(`<div class="top off">
     <div class="stat"><b id="wpm">0</b><span>words per minute</span></div>
-    <div class="bar"><em id="bar"></em><u id="pace" hidden></u></div>
+    <div class="bar"><em id="bar"></em><u id="pace" hidden><s>best</s></u></div>
     <div class="stat r"><b id="streak">0</b><span>streak</span></div></div>`);
   // Just above the vanishing point, so reading ahead and watching ships is one glance.
   const strip = el('<div class="strip off"><div class="line" id="line"></div><div class="next" id="next"></div></div>');

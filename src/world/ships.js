@@ -174,7 +174,9 @@ export function createFleet({ scene }) {
     s.u.uDock.value = s.dock;
     s.u.uFar.value = THREE.MathUtils.smoothstep(ahead, 0, 2.4);
     const fade = 1 - THREE.MathUtils.smoothstep(ahead, FARTHEST - 0.9, FARTHEST);
-    s.u.uFade.value = fade;
+    // Waiting its turn, the carrier spans half a row of keys someone may be hunting through: ghost it.
+    const waiting = w > h * 3 ? THREE.MathUtils.smoothstep(ahead, 0.05, 0.45) * (1 - THREE.MathUtils.smoothstep(ahead, 1.2, 2)) : 0;
+    s.u.uFade.value = fade * (1 - 0.55 * waiting);
     s.mesh.visible = true;
 
     const tr = s.trail.material.uniforms;
