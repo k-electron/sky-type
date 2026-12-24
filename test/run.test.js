@@ -94,3 +94,20 @@ test('queued shots keep up even at 15 frames a second', () => {
   for (let f = 0; run.phase !== 'done' && f < 200; f++) { if (n < run.seq.length) run.press(run.seq[n++].code); run.update(1 / 15); assert.ok(run.pending <= 2); }
   assert.equal(run.phase, 'done');
 });
+
+test('typing ahead during the last of the fly-in is kept, whole word and all', () => {
+  const run = new Run(seqOf('wake up'));
+  run.start();
+  while (run.front < -0.9) run.update(1 / 60);
+  for (const c of ['KeyW', 'KeyA', 'KeyK', 'KeyX', 'KeyE']) run.press(c);
+  for (let i = 0; i < 120; i++) run.update(1 / 60);
+  assert.equal(run.head, 4);
+  assert.equal(run.duds, 0);
+  assert.equal(run.perKey.KeyA.hits, 1);
+});
+
+test('the clock counts real time even when ship movement is clamped', () => {
+  const run = begin('ab');
+  for (let i = 0; i < 10; i++) run.update(0.1, 0.2);
+  assert.ok(Math.abs(run.time - 2) < 1e-9);
+});

@@ -2,6 +2,7 @@
 
 /** Distance haze is the sky evaluated behind the fragment, so far scenery dissolves without a seam. */
 export const COMMON = /* glsl */ `
+float fall(float a, float b, float x) { return 1. - smoothstep(a, b, x); } // 1 to 0; smoothstep itself needs a < b
 precision highp float;
 uniform float uAspect, uTime, uSpeed, uHeat, uDawn;
 varying vec4 vClip;

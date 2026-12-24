@@ -49,9 +49,12 @@ export class Run {
     const key = KEY[code];
     if (!key?.types) return 'ignored';
     if (this.phase === 'intro') {
-      // Only forgive an eager first key; nothing pressed during the fly-in counts against you.
-      if (code === this.seq[0].code && this.front > -1 && !this.pending) { this.pending = 1; return 'queued'; }
-      return 'ignored';
+      // An eager start is kept as the first ship closes in. Nothing here counts against you.
+      if (this.front <= -1 || code !== this.expected?.code) return 'ignored';
+      this.pending++;
+      this.stat(code).hits++;
+      this.lastPress = 0;
+      return 'queued';
     }
     if (this.phase !== 'playing' || !this.expected) return 'ignored';
 
@@ -100,7 +103,8 @@ export class Run {
     return Math.min(ADVANCE.max, Math.max(ADVANCE.min, this.rhythm * ADVANCE.ofRhythm));
   }
 
-  update(dt) {
+  /** dt moves the ships and may be clamped after a stall; clock is the real time that passed. */
+  update(dt, clock = dt) {
     if (this.phase === 'intro') {
       this.introT += dt;
       const t = Math.min(1, this.introT / INTRO_TIME);
@@ -108,12 +112,12 @@ export class Run {
       if (t === 1) {
         this.phase = 'playing';
         this.emit('range', this.seq[0]);
-        if (this.pending) { this.lastPress = 0; this.stat(this.seq[0].code).hits++; this.fire(); }
+        if (this.pending) this.fire();
       }
       return;
     }
     if (this.phase !== 'playing') return;
-    this.time += dt;
+    this.time += clock;
     // Spend the whole step, so a slow frame can clear several queued shots, one ship at a time.
     let left = dt;
     while (left > 0 && this.phase === 'playing' && this.front < this.head) {

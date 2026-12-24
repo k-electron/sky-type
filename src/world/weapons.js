@@ -35,21 +35,22 @@ void main() {
 const beamFrag = /* glsl */ `
 uniform float uNow; varying vec2 vUv; varying vec4 vHue; varying float vAge; varying float vSeed;
 float hash(float n) { return fract(sin(n * 127.1 + vSeed * 311.7) * 43758.5453); }
+float fall(float a, float b, float x) { return 1. - smoothstep(a, b, x); } // 1 to 0; smoothstep itself needs a < b
 void main() {
   float x = abs(vUv.x), y = vUv.y;
   vec3 col;
   if (vHue.a < .5) { // hit: instant, solid, white-hot
     float ripple = .86 + .14 * sin(y * 46. - uNow * 160. + vSeed * 9.);
-    float core = smoothstep(.24, .06, x);
+    float core = fall(.06, .24, x);
     float body = exp(-x * x * 9.) * ripple;
     float fade = 1. - vAge * vAge;
-    col = (vHue.rgb * body * 1.25 + vec3(1.) * core * .6) * fade * smoothstep(1., .86, x);
+    col = (vHue.rgb * body * 1.25 + vec3(1.) * core * .6) * fade * fall(.86, 1., x);
   } else { // dud: a stuttering, underpowered dribble that is breaking up as it goes
     float cell = floor(y * 15. - vAge * 5.);
     float on = step(.42 + .4 * y, hash(cell));
-    float dash = smoothstep(.5, .2, abs(fract(y * 15. - vAge * 5.) - .5));
+    float dash = fall(.2, .5, abs(fract(y * 15. - vAge * 5.) - .5));
     float reach = step(y, vAge * 4.);
-    float line = smoothstep(.55, .1, x + .25 * (hash(cell + 7.) - .5));
+    float line = fall(.1, .55, x + .25 * (hash(cell + 7.) - .5));
     col = vHue.rgb * line * on * dash * reach * (1. - vAge) * 1.5;
   }
   gl_FragColor = vec4(col, 1.);

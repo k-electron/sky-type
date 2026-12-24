@@ -207,7 +207,7 @@ void main() {
       // holo panel: drifting contour bands
       vec2 n = vP / vSize.x;
       float w = noise(n * 3. + vec2(seed * 9., uTime * .25)) + .5 * noise(n * 7. - uTime * .18);
-      ink = smoothstep(.10, .0, abs(fract(w * 5.) - .5) - .12) * .55 * (.6 + .4 * sin(vP.y * 5.));
+      ink = fall(.0, .10, abs(fract(w * 5.) - .5) - .12) * .55 * (.6 + .4 * sin(vP.y * 5.));
     }
   }
   vec2 e = vSize * .5 - abs(vP);
@@ -261,12 +261,12 @@ varying vec4 vClip; varying vec3 vW;
 void main() { vW = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); ${CLIP} }`;
 const STREET_FRAG = /* glsl */ `
 ${COMMON}
-uniform float uScroll;
+uniform float uStreet;
 varying vec3 vW;
 void main() {
   vec2 q = screenPos();
   float d = -vW.z;
-  vec2 w = vec2(vW.x, vW.z - uScroll);
+  vec2 w = vec2(vW.x, vW.z - uStreet);
   // wet road: sign light smeared towards the viewer, broken up by puddles
   float smear = noise(vec2(w.x * .16, w.y * .012)) * noise(vec2(w.x * .43 + 9., w.y * .02));
   float puddle = smoothstep(.35, .75, noise(w * vec2(.05, .035)));
@@ -296,6 +296,7 @@ void main() {
 
 // ---- rain ----------------------------------------------------------------------
 const RAIN_VERT = /* glsl */ `
+float fall(float a, float b, float x) { return 1. - smoothstep(a, b, x); } // 1 to 0; smoothstep itself needs a < b
 attribute vec4 aDrop; // angle, radius, z, rate
 uniform float uRain, uTime, uSpeed, uStreak;
 varying vec4 vClip; varying float vA;
@@ -304,7 +305,7 @@ void main() {
   vec3 p = vec3(cos(aDrop.x) * aDrop.y, sin(aDrop.x) * aDrop.y, z);
   float len = mix(2.5, 34., uStreak * uStreak);
   p += vec3(-.05, .22, -1.) * len * position.x; // position.x is 0 at the head, 1 at the tail
-  vA = (1. - position.x) * smoothstep(262., 150., -z) * smoothstep(2., 22., -z) * mix(.55, 1., aDrop.w - .6);
+  vA = (1. - position.x) * fall(150., 262., -z) * smoothstep(2., 22., -z) * mix(.55, 1., aDrop.w - .6);
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
   ${CLIP}
 }`;
@@ -324,7 +325,7 @@ export function createEnvironment({ scene, layout }) {
 
   const shared = {
     uAspect: { value: 1.6 }, uTime: { value: 0 }, uSpeed: { value: 0.3 }, uHeat: { value: 0 }, uDawn: { value: 0 },
-    uScroll: { value: 0 }, uRain: { value: 0 }, uStreak: { value: 0.3 },
+    uScroll: { value: 0 }, uStreet: { value: 0 }, uRain: { value: 0 }, uStreak: { value: 0.3 },
   };
   const make = (vertexShader, fragmentShader, extra = {}) => new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms: shared, ...extra });
   const add = (geo, mat, order) => {
@@ -454,6 +455,7 @@ export function createEnvironment({ scene, layout }) {
       shared.uDawn.value = dawn * dawn * (3 - 2 * dawn);
       rays.visible = dawn > 0;
       shared.uScroll.value = (shared.uScroll.value + v * dt) % LENGTH;
+      shared.uStreet.value = (shared.uStreet.value + v * dt) % 2e5; // its noise has no period, so wrap about once in ten minutes
       shared.uRain.value += v * 0.9 * dt;
       const streak = s.calm ? 0.25 : 0.2 + 0.45 * s.speed + 0.35 * s.heat;
       shared.uStreak.value += (streak - shared.uStreak.value) * Math.min(1, dt * 3);

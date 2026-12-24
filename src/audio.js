@@ -83,6 +83,8 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
     }
   }
 
+  let ending = []; // buses of the last finale
+
   function build() {
     const out = gain(0.86, ctx.destination);
     const mute = gain(muted ? 0 : 1, out);
@@ -290,6 +292,8 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
     start() {
       if (!ctx) return;
       if (session) closeSession(session, 0.25);
+      for (const n of ending) n.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
+      ending = [];
       heat = 0; lastHit = -9; walk = 4; dir = 1;
       api.resume();
       session = openSession('song', ctx.currentTime + 0.06);
@@ -388,16 +392,18 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       param(o.frequency, [[hz(50), t], [hz(74), boom, 'exp']]);
       play([noise(sweep), o], [rise, sweep, up], t, boom + 0.03);
 
+      const home = gain(1, g.music), homeWet = gain(1, g.hall); // start() fades these if you replay early
+      ending = [home, homeWet];
       // Home, in D major: the only F sharp in the score.
-      const amp = gain(0, g.music);
-      const wet = gain(0.5 * musicLevel, g.hall);
+      const amp = gain(0, home);
+      const wet = gain(0.5 * musicLevel, homeWet);
       const tone = filter('lowpass', 3800, 0.5, amp);
       amp.connect(wet);
       param(tone.frequency, [[4200, boom], [800, boom + 4.2, 'exp']]);
       param(amp.gain, [[0, boom], [0.07, boom + 0.015, 'lin'], [0.045, boom + 1.4, 'lin'], [0, boom + 4.6, 'lin']]);
       const src = [38, 45, 50, 57, 62, 66, 69, 76].flatMap((m) => [osc('sawtooth', hz(m), tone, -8), osc('sawtooth', hz(m), tone, 8)]);
-      play(src, [amp, wet, tone], boom, boom + 4.65);
-      const hit = gain(0, g.music);
+      play(src, [amp, wet, tone, home, homeWet], boom, boom + 4.65);
+      const hit = gain(0, home);
       param(hit.gain, [[0, boom], [0.6, boom + 0.004, 'lin'], [0.0005, boom + 1.3, 'exp']]);
       const sub = osc('sine', 110, hit);
       param(sub.frequency, [[120, boom], [36.7, boom + 0.18, 'exp']]);

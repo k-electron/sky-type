@@ -45,11 +45,11 @@ const audio = createAudio();
 const keyboard = await createKeyboardHud({ canvas: document.querySelector('#hud') });
 
 // ---- game ----
-let run, paused = false, best = loadBest(), shake = 0, lean = 0, doneT = 0, resultsUp = false, boot = 0, speed = 0.3;
+let run, paused = false, best = loadBest(), shake = 0, lean = 0, doneT = 0, resultsUp = false, boot = 0, speed = 0.3, ghostAt = 0;
 let calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function loadBest() {
-  try { const b = JSON.parse(localStorage.getItem(BEST_KEY)); return Number.isFinite(b?.wpm) && Array.isArray(b.kills) ? b : null; } catch { return null; }
+  try { const b = JSON.parse(localStorage.getItem(BEST_KEY)); return Number.isFinite(b?.wpm) && b.kills?.length === seq.length ? b : null; } catch { return null; }
 }
 
 function onEvent(type, e) {
@@ -88,6 +88,7 @@ function newRun() {
   run = new Run(seq, onEvent);
   keyboard.setHeat(null);
   resultsUp = false;
+  ghostAt = 0;
 }
 
 function launch() {
@@ -100,6 +101,7 @@ function launch() {
 }
 
 function setPaused(p) {
+  if (!p) document.activeElement?.blur(); // or the next space would press a menu button
   if (p === paused || (p && run.phase !== 'intro' && run.phase !== 'playing')) return;
   paused = p;
   overlay.screen(p ? 'pause' : null);
@@ -117,6 +119,7 @@ function showResults() {
   for (const s of stats) heat[s.code] = [0x22e6ff, 0.22];
   slow.forEach((s, i) => { heat[s.code] = [0xff4030, 1 - i * 0.15]; });
   keyboard.setHeat(heat);
+  best = loadBest() ?? best; // another tab may have flown since
   const isBest = !best || wpm > best.wpm;
   overlay.results({ wpm, accuracy: run.accuracy, bestStreak: run.bestStreak, best, isBest,
 slow: slow.map((s) => s.code) });
@@ -156,10 +159,11 @@ addEventListener('blur', () => setPaused(true));
 document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
 
 // ---- resolution ----
-const fullScale = () => Math.min(devicePixelRatio || 1, 1.5);
-let scale = fullScale();
+let scale = 1, factor = 1, dirty = true;
 function resize() {
   layout = computeLayout(innerWidth, innerHeight);
+  scale = Math.min(devicePixelRatio || 1, 1.5) * factor;
+  dirty = true; // redraw once even if paused
   camera.aspect = layout.width / layout.height;
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(scale);
@@ -169,6 +173,13 @@ function resize() {
   for (const part of [environment, cockpit, fleet, weapons, keyboard, overlay]) part.resize(layout);
 }
 addEventListener('resize', resize);
+(function watchDensity() {
+  matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => { resize(); watchDensity(); }, { once: true });
+})();
+for (const c of document.querySelectorAll('#stage canvas')) {
+  c.addEventListener('webglcontextlost', () => setPaused(true));
+  c.addEventListener('webglcontextrestored', () => { dirty = true; });
+}
 
 // ---- frame ----
 function convoy() {
@@ -188,27 +199,35 @@ let clock = 0;
 newRun();
 resize();
 overlay.screen('title');
+// Build every shader now, not on the first shot.
+renderer.setRenderTarget(composer.renderTarget1);
+renderer.compile(scene, camera);
+renderer.setRenderTarget(null);
 
-function stepFrame(dt) {
+function stepFrame(dt, wall = dt) {
   if (!paused) {
     clock += dt;
-    run.update(dt);
+    run.update(dt, wall);
     boot = Math.min(1, boot + dt / 1.1);
     if (run.phase === 'done') { doneT += dt; if (doneT > 2.4 && !resultsUp) showResults(); }
     const want = run.phase === 'ready' ? 0.25 : run.phase === 'done' ? 1 : 0.4 + 0.6 * run.heat;
     speed += (want - speed) * Math.min(1, dt * 1.5);
     lean *= Math.exp(-dt * 2.2);
     shake = Math.max(0, shake - dt * 2.6);
-    const s = { speed, heat: run.heat, lean, phase: run.phase, calm };
-    const ships = convoy();
-    environment.update(dt, clock, s);
-    cockpit.update(dt, clock, s);
-    fleet.update(dt, clock, ships, s);
-    weapons.update(dt, clock, s);
     audio.update({ heat: run.heat, rhythm: run.rhythm, phase: run.phase });
     // Shake moves world and HUD as one sheet, so ships never slide off their keys.
     const k = calm ? 0 : shake * shake * 5;
     stage.style.transform = k > 0.02 ? `translate3d(${Math.sin(clock * 71) * k}px,${Math.sin(clock * 93) * k}px,0)` : '';
+  }
+  if (!paused || dirty) {
+    const step = paused ? 0 : dt;
+    const s = { speed, heat: run.heat, lean, phase: run.phase, calm };
+    environment.update(step, clock, s);
+    cockpit.update(step, clock, s);
+    fleet.update(step, clock, convoy(), s);
+    weapons.update(step, clock, s);
+    composer.render(step);
+    dirty = false;
   }
   const head = run.phase === 'playing' || run.phase === 'intro' ? seq[run.head] : null;
   keyboard.update(paused ? 0 : dt, clock, {
@@ -217,34 +236,36 @@ function stepFrame(dt) {
     nearness: head ? Math.max(0, 1 - (run.head - run.front)) : 0,
     boot, dim: paused ? 0.45 : 1,
   });
-  if (!paused || document.hasFocus()) composer.render(dt);
-  overlay.update(run, best && (run.phase === 'playing' || run.phase === 'done') ? best.kills.filter((t) => t <= run.time).length : null);
+  const racing = best && (run.phase === 'playing' || run.phase === 'done');
+  while (racing && best.kills[ghostAt] <= run.time) ghostAt++;
+  overlay.update(run, racing ? ghostAt : null);
 }
 
 function frame() {
   timer.update();
   const raw = Math.max(timer.getDelta(), 0);
-  stepFrame(Math.min(raw, 0.1));
-  if (!paused && raw < 0.25) governResolution(raw);
+  if (!paused && raw < 0.25) governResolution(raw); // before drawing: resizing clears the canvas
+  stepFrame(Math.min(raw, 0.1), raw);
 }
 
-// Trade resolution for frame rate, but only where that works: a display or browser that
-// paces frames slowly by itself gets its sharpness back after one failed try.
-const pace = { sum: 0, n: 0, before: 0, settled: false };
+// Trade resolution for frame rate, but only where that works. Step down while frames are slow;
+// if even the floor is slow, the pixels were not the cost, so go back to the sharpest
+// setting that was about as fast.
+const pace = { sum: 0, n: 0, tried: [], settled: false };
 function governResolution(raw) {
+  if (pace.settled) return;
   pace.sum += raw;
-  if (++pace.n < 90 || pace.settled) return;
+  if (++pace.n < 90) return;
   const mean = pace.sum / pace.n;
   pace.sum = pace.n = 0;
-  if (pace.before && mean > pace.before * 0.92) {
-    scale = fullScale();
+  if (mean <= 0.021) { pace.tried.length = 0; return; }
+  pace.tried.push({ factor, mean });
+  if (factor > 0.5) factor = Math.max(0.5, factor * 0.8);
+  else {
+    factor = pace.tried.find((t) => t.mean <= mean * 1.1).factor;
     pace.settled = true;
-    resize();
-  } else if (mean > 0.021 && scale > 0.7) {
-    pace.before = mean;
-    scale = Math.max(0.7, scale * 0.8);
-    resize();
-  } else pace.before = 0;
+  }
+  resize();
 }
 renderer.setAnimationLoop(frame);
 
