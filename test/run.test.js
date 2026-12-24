@@ -1,0 +1,89 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { KEYS, KEY, BOARD_W, computeLayout, keyInWorld, worldPerPx, RANGE } from '../src/layout.js';
+import { LEVEL, buildSequence } from '../src/level.js';
+import { Run } from '../src/run.js';
+
+const seqOf = (s) => buildSequence([s]);
+const begin = (s, log = []) => {
+  const run = new Run(seqOf(s), (type, e) => log.push([type, e]));
+  run.start();
+  while (run.phase === 'intro') run.update(1 / 60);
+  return run;
+};
+const settle = (run) => { for (let i = 0; i < 60 && !run.inRange; i++) run.update(1 / 60); };
+
+test('every row of the ANSI block is exactly 15u with no overlaps', () => {
+  for (let r = 0; r < 5; r++) {
+    const row = KEYS.filter((k) => k.row === r);
+    let x = 0;
+    for (const k of row) { assert.equal(k.x, x); x += k.w; }
+    assert.equal(x, BOARD_W);
+  }
+  assert.equal(KEYS.length, 61);
+  assert.ok(KEYS.every((k) => k.finger && k.color));
+  assert.deepEqual([KEY.KeyQ.x, KEY.KeyA.x, KEY.KeyZ.x, KEY.Space.x], [1.5, 1.75, 2.25, 3.75]);
+});
+
+test('keyboard sits wholly below the vanishing point and on screen', () => {
+  for (const [w, h] of [[1024, 600], [1280, 720], [1920, 1080], [2560, 1080], [800, 1000]]) {
+    const l = computeLayout(w, h);
+    assert.ok(l.board.top > l.vanish.y && l.board.top + l.board.h < h && l.board.left > 0);
+    const k = keyInWorld(l, 'KeyP');
+    const px = k.x / worldPerPx(l, RANGE) + w / 2;
+    assert.ok(Math.abs(px - l.rects.KeyP.cx) < 1e-6);
+  }
+});
+
+test('level is typeable and uses every letter and the space bar', () => {
+  const seq = buildSequence(LEVEL.lines);
+  const chars = new Set(seq.map((s) => s.char));
+  assert.ok([...'abcdefghijklmnopqrstuvwxyz '].every((c) => chars.has(c)), 'pangram');
+  assert.throws(() => seqOf('A'));
+});
+
+test('a wrong key is a dud and the ship waits', () => {
+  const log = [];
+  const run = begin('ab', log);
+  assert.equal(run.press('KeyX'), 'dud');
+  for (let i = 0; i < 600; i++) run.update(1 / 60);
+  assert.equal(run.head, 0);
+  assert.ok(run.inRange);
+  assert.equal(run.press('KeyA'), 'hit');
+  assert.equal(run.head, 1);
+});
+
+test('the next ship cannot be destroyed until it arrives, but its key is not lost', () => {
+  const run = begin('abc');
+  run.press('KeyA');
+  assert.equal(run.press('KeyB'), 'queued');
+  assert.equal(run.head, 1);
+  settle(run);
+  assert.equal(run.head, 2);
+});
+
+test('modifiers and backspace are inert, and intro presses are not punished', () => {
+  const run = new Run(seqOf('ab'));
+  assert.equal(run.press('KeyA'), 'ignored');
+  run.start();
+  assert.equal(run.press('KeyX'), 'ignored');
+  while (run.phase === 'intro') run.update(1 / 60);
+  for (const c of ['ShiftLeft', 'Backspace', 'Enter', 'Tab', 'F5']) assert.equal(run.press(c), 'ignored');
+  assert.equal(run.duds, 0);
+});
+
+test('a full level at 150 wpm loses nothing and front never passes head', () => {
+  const run = new Run(buildSequence(LEVEL.lines));
+  run.start();
+  let next = 0, t = 0, due = 0;
+  while (run.phase !== 'done' && t < 200) {
+    run.update(1 / 60); t += 1 / 60;
+    assert.ok(run.front <= run.head);
+    if (run.phase === 'playing' && t >= due && next < run.seq.length) {
+      assert.notEqual(run.press(run.seq[next].code), 'dud'); next++; due = t + 0.08;
+    }
+  }
+  assert.equal(run.phase, 'done');
+  assert.equal(run.duds, 0);
+  assert.equal(run.kills.length, run.seq.length);
+});

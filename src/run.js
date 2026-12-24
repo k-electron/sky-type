@@ -1,0 +1,129 @@
+import { KEY } from './layout.js';
+
+// The rules, with no rendering and no clock of their own. `front` is a position in the
+// sequence: when front === head, that ship is in shoot range. front never passes head,
+// so two ships in range is impossible rather than merely avoided.
+
+const INTRO_FROM = 7; // ships of approach before the first one arrives
+const INTRO_TIME = 2.4;
+const BUFFERED_ADVANCE = 0.045; // seconds to pull the next ship in when its key is already pressed
+const ADVANCE = { min: 0.085, max: 0.36, ofRhythm: 0.6 };
+
+export class Run {
+  constructor(sequence, emit = () => {}) {
+    this.seq = sequence;
+    this.emit = emit;
+    this.phase = 'ready'; // ready | intro | playing | done
+    this.head = 0;
+    this.front = -INTRO_FROM;
+    this.u = 0; // progress of the current advance, 0..1
+    this.pending = 0; // correct keys pressed before their ship arrived
+    this.time = 0; // seconds since the first ship came into range
+    this.streak = 0;
+    this.bestStreak = 0;
+    this.duds = 0;
+    this.rhythm = 0.42; // smoothed seconds between correct presses
+    this.lastPress = null;
+    this.perKey = {}; // code -> { hits, time, duds }
+    this.dudAt = new Set(); // indices that needed more than one try
+    this.kills = []; // time of each kill, used for pace
+  }
+
+  start() {
+    if (this.phase !== 'ready') return;
+    this.phase = 'intro';
+    this.introT = 0;
+    this.emit('start');
+  }
+
+  get inRange() { return this.phase === 'playing' && this.front === this.head; }
+  get expected() { return this.seq[this.head + this.pending] ?? null; }
+  get progress() { return this.head / this.seq.length; }
+  get accuracy() { const hits = this.head; return hits + this.duds ? hits / (hits + this.duds) : 1; }
+  get wpm() { return this.time > 0.5 ? (this.head / 5) / (this.time / 60) : 0; }
+  /** 0..1, how deep into a clean fast streak the player is. Drives music and scenery. */
+  get heat() { return Math.min(1, this.streak / 60); }
+
+  /** Returns 'hit' | 'queued' | 'dud' | 'ignored'. */
+  press(code) {
+    const key = KEY[code];
+    if (!key?.types) return 'ignored';
+    if (this.phase === 'intro') {
+      // Only forgive an eager first key; nothing pressed during the fly-in counts against you.
+      if (code === this.seq[0].code && this.front > -1 && !this.pending) { this.pending = 1; return 'queued'; }
+      return 'ignored';
+    }
+    if (this.phase !== 'playing' || !this.expected) return 'ignored';
+
+    if (code !== this.expected.code) {
+      this.duds++;
+      this.streak = 0;
+      this.stat(this.expected.code).duds++;
+      this.dudAt.add(this.expected.i);
+      this.emit('dud', { code, expected: this.expected });
+      return 'dud';
+    }
+
+    const gap = this.time - (this.lastPress ?? 0);
+    if (this.lastPress !== null) {
+      this.rhythm += (Math.min(gap, 0.9) - this.rhythm) * 0.18;
+      const s = this.stat(code);
+      s.time += Math.min(gap, 3);
+      s.timed++;
+    }
+    this.lastPress = this.time;
+    this.stat(code).hits++;
+    this.pending++;
+    if (this.inRange) { this.fire(); return 'hit'; }
+    return 'queued';
+  }
+
+  stat(code) { return (this.perKey[code] ??= { hits: 0, time: 0, timed: 0, duds: 0 }); }
+
+  fire() {
+    const target = this.seq[this.head];
+    this.pending--;
+    this.head++;
+    this.streak++;
+    this.bestStreak = Math.max(this.bestStreak, this.streak);
+    this.kills.push(this.time);
+    this.u = 0;
+    this.emit('kill', { ...target, streak: this.streak, last: this.head === this.seq.length });
+    if (this.head === this.seq.length) {
+      this.phase = 'done';
+      this.emit('done');
+    }
+  }
+
+  advanceTime() {
+    if (this.pending) return BUFFERED_ADVANCE;
+    return Math.min(ADVANCE.max, Math.max(ADVANCE.min, this.rhythm * ADVANCE.ofRhythm));
+  }
+
+  update(dt) {
+    if (this.phase === 'intro') {
+      this.introT += dt;
+      const t = Math.min(1, this.introT / INTRO_TIME);
+      this.front = t === 1 ? 0 : -INTRO_FROM * (1 - t) ** 2.2;
+      if (t === 1) {
+        this.phase = 'playing';
+        this.emit('range', this.seq[0]);
+        if (this.pending) { this.lastPress = 0; this.stat(this.seq[0].code).hits++; this.fire(); }
+      }
+      return;
+    }
+    if (this.phase !== 'playing') return;
+    this.time += dt;
+    // At most one ship can arrive and fall per step, whatever dt is.
+    if (this.front < this.head) {
+      this.u = Math.min(1, this.u + dt / this.advanceTime());
+      this.front = this.u === 1 ? this.head : this.head - 1 + ease(this.u);
+      if (this.front === this.head) {
+        this.emit('range', this.seq[this.head]);
+        if (this.pending) this.fire();
+      }
+    }
+  }
+}
+
+const ease = (u) => 1 - (1 - u) ** 2;

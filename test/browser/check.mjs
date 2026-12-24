@@ -1,0 +1,175 @@
+// Browser checks against a running dev server, through real key events. Reads state, never writes it.
+//   node test/browser/check.mjs [outDir] [part]      URL=http://127.0.0.1:5173
+// With no part, every part runs at once in its own process.
+import { spawn } from 'node:child_process';
+import { chromium } from 'playwright';
+import { mkdir } from 'node:fs/promises';
+
+const url = process.env.URL ?? 'http://127.0.0.1:5173';
+const [, , out, part] = process.argv;
+const SIZES = { '1024x600': [1024, 600, 1], '1280x720': [1280, 720, 2], '1920x1080': [1920, 1080, 1] };
+const PARTS = [...Object.keys(SIZES), 'rules', 'finish'];
+if (!part) {
+  const codes = await Promise.all(PARTS.map((name) => new Promise((done) => {
+    let text = '';
+    const c = spawn(process.execPath, [process.argv[1], out ?? '', name]);
+    c.stdout.on('data', (d) => (text += d)); c.stderr.on('data', (d) => (text += d));
+    c.on('close', (code) => { console.log(`-- ${name}\n${text.trimEnd()}`); done(code); });
+  })));
+  process.exit(codes.some(Boolean) ? 1 : 0);
+}
+if (out) await mkdir(out, { recursive: true });
+const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--mute-audio'] });
+let failed = 0;
+const ok = (name, pass, detail = '') => { if (!pass) failed++; console.log(`${pass ? 'ok  ' : 'FAIL'} ${name} ${detail}`); };
+const state = (p) => p.evaluate(() => JSON.parse(window.render_game_to_text()));
+const until = (p, want) => p.waitForFunction((w) => { const s = JSON.parse(window.render_game_to_text()); return Object.entries(w).every(([k, v]) => s[k] === v); }, want, { timeout: 15000 });
+const shot = (p, n) => (out ? p.screenshot({ path: `${out}/${n}.png` }) : null);
+
+async function open(viewport, deviceScaleFactor = 1) {
+  const ctx = await browser.newContext({ viewport, deviceScaleFactor });
+  const page = await ctx.newPage();
+  page.errors = [];
+  page.on('pageerror', (e) => page.errors.push(e.message));
+  page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) page.errors.push(m.text()); });
+  await page.goto(url);
+  await page.waitForFunction(() => window.__sky);
+  // Watch every frame for the "only one ship in shoot range" rule and the worst frame.
+  await page.evaluate(() => {
+    window.__watch = { maxInRange: 0, frames: 0, past: 0, dts: [] };
+    let prev = performance.now();
+    const tick = (now) => {
+      const { run, convoy } = window.__sky;
+      const near = convoy().filter((s) => s.depth <= 12.0001).length;
+      const w = window.__watch;
+      w.frames++; w.maxInRange = Math.max(w.maxInRange, near); if (run.front > run.head) w.past++;
+      w.dts.push(now - prev); prev = now;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  return page;
+}
+
+// How far the docked ship's outline is from its key, in px, worst side.
+const overlap = (p) => p.evaluate(() => {
+  const { run, layout, camera, fleet, seq } = window.__sky;
+  const vs = fleet.vertices(run.head);
+  if (!vs.length) return { code: seq[run.head].code, off: 999 };
+  const b = { l: 1e9, t: 1e9, r: -1e9, b: -1e9 };
+  for (const v of vs) {
+    const q = v.clone().project(camera);
+    const x = (q.x + 1) / 2 * layout.width, y = (1 - q.y) / 2 * layout.height;
+    b.l = Math.min(b.l, x); b.r = Math.max(b.r, x); b.t = Math.min(b.t, y); b.b = Math.max(b.b, y);
+  }
+  const k = layout.rects[seq[run.head].code];
+  return { code: seq[run.head].code, off: Math.max(Math.abs(b.l - k.left), Math.abs(b.r - k.left - k.w), Math.abs(b.t - k.top), Math.abs(b.b - k.top - k.h)) };
+});
+
+const frames = (p, n = 2) => p.evaluate((k) => new Promise((r) => { const f = () => (k-- ? requestAnimationFrame(f) : r()); f(); }), n);
+const codesOf = (p) => p.evaluate(() => window.__sky.seq.map((s) => s.code));
+
+/** Rollover typing: the next key goes down before the last one comes up. */
+async function burst(p, codes, from, to, ms) {
+  let prev = null;
+  const t0 = Date.now();
+  for (let i = from; i < to; i++) {
+    if (prev === codes[i]) { await p.keyboard.up(prev); prev = null; }
+    await p.keyboard.down(codes[i]);
+    if (prev) await p.keyboard.up(prev);
+    prev = codes[i];
+    await p.waitForTimeout(Math.max(0, (i - from + 1) * ms - (Date.now() - t0)));
+  }
+  if (prev) await p.keyboard.up(prev);
+}
+
+// Outline against key for every key the level uses, including after a mid-level resize.
+if (SIZES[part]) {
+  const [w, h, d] = SIZES[part];
+  const p = await open({ width: w, height: h }, d);
+  await shot(p, `title-${part}`);
+  await p.keyboard.press('Space');
+  const codes = await codesOf(p);
+  const worst = {};
+  let at = 0;
+  const measure = async (i) => {
+    await burst(p, codes, at, i, 60);
+    await until(p, { index: i, inRange: true });
+    await frames(p);
+    const o = await overlap(p);
+    worst[o.code] = Math.max(worst[o.code] ?? 0, o.off);
+    at = i;
+  };
+  await until(p, { index: 0, inRange: true });
+  for (let i = 0; i < codes.length; i++) if (codes.indexOf(codes[i]) === i) {
+    await measure(i);
+    if (i === 0 || i === 4 || i === 8) await shot(p, `range-${part}-${codes[i]}`);
+  }
+  const max = Math.max(...Object.values(worst));
+  ok('ship outline matches key', max <= 2, `worst ${max.toFixed(2)}px over ${Object.keys(worst).length} keys`);
+  await p.setViewportSize({ width: 1100, height: 760 });
+  await frames(p, 4);
+  const o = await overlap(p);
+  ok('still matches after a resize', o.off <= 2, `${o.off.toFixed(2)}px`);
+  const watch = await p.evaluate(() => window.__watch);
+  ok('one ship in range at most', watch.maxInRange === 1 && watch.past === 0, `${watch.frames} frames`);
+  ok('no browser errors', !p.errors.length, p.errors.slice(0, 3).join(' | '));
+}
+
+if (part === 'rules') {
+  const p = await open({ width: 1280, height: 720 });
+  await p.keyboard.down('Space'); // still held when play begins
+  await until(p, { inRange: true });
+  for (let i = 0; i < 5; i++) await p.keyboard.down('Space'); // OS key repeat
+  ok('held launch key does nothing', (await state(p)).duds === 0);
+  await p.keyboard.up('Space');
+  await p.keyboard.press('KeyP');
+  await frames(p, 1);
+  await shot(p, 'dud');
+  await p.waitForTimeout(500);
+  let s = await state(p);
+  ok('wrong key: dud, ship waits', s.duds === 1 && s.index === 0 && s.inRange);
+  await p.keyboard.press('Backspace'); await p.keyboard.press('Shift');
+  ok('modifiers are inert', (await state(p)).duds === 1);
+  await p.keyboard.press('KeyW'); await p.keyboard.press('KeyA'); // A lands before its ship
+  await until(p, { index: 2 });
+  await p.keyboard.press('Escape');
+  await p.keyboard.press('KeyK');
+  await shot(p, 'pause');
+  s = await state(p);
+  ok('pause swallows keys', s.paused && s.index === 2 && s.duds === 1);
+  await p.keyboard.press('Enter');
+  await until(p, { inRange: true });
+  ok('resume carries on', (await state(p)).index === 2);
+  ok('no browser errors', !p.errors.length, p.errors.slice(0, 3).join(' | '));
+}
+
+if (part === 'finish') {
+  const p = await open({ width: 1440, height: 900 });
+  await p.keyboard.press('Space');
+  await until(p, { inRange: true });
+  const codes = await codesOf(p);
+  await burst(p, codes, 0, 100, 92); // about 130 wpm
+  await shot(p, 'burst');
+  await burst(p, codes, 100, codes.length, 92);
+  await until(p, { phase: 'done' });
+  await shot(p, 'done');
+  let s = await state(p);
+  ok('130 wpm rollover loses nothing', s.index === codes.length && s.duds === 0);
+  await p.keyboard.press('Space'); await p.keyboard.press('Enter');
+  ok('stray keys cannot skip the ending', (await state(p)).phase === 'done');
+  await until(p, { results: true });
+  await p.waitForTimeout(500);
+  await shot(p, 'results');
+  await p.keyboard.press('Space');
+  ok('space does not leave the results', (await state(p)).results);
+  await p.keyboard.press('Enter');
+  await until(p, { inRange: true });
+  s = await state(p);
+  ok('fly again resets', s.index === 0 && s.duds === 0 && s.streak === 0);
+  await p.waitForTimeout(1000);
+  await shot(p, 'second-run');
+  ok('no browser errors', !p.errors.length, p.errors.slice(0, 3).join(' | '));
+}
+await browser.close();
+process.exitCode = failed ? 1 : 0;

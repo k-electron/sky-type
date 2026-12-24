@@ -1,0 +1,233 @@
+import '@fontsource/chakra-petch/latin-500.css';
+import '@fontsource/chakra-petch/latin-600.css';
+import '@fontsource/chakra-petch/latin-700.css';
+import '@fontsource/share-tech-mono/latin-400.css';
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { computeLayout, keyInWorld, depthAt, FOV, KEY } from './layout.js';
+import { LEVEL, buildSequence } from './level.js';
+import { Run } from './run.js';
+import { createKeyboardHud } from './hud/keyboard.js';
+import { createOverlay } from './hud/overlay.js';
+import { createEnvironment } from './world/environment.js';
+import { createCockpit } from './world/cockpit.js';
+import { createFleet } from './world/ships.js';
+import { createWeapons } from './world/weapons.js';
+import { createAudio } from './audio.js';
+
+const LOOKAHEAD = 7; // ships visible behind the one in range
+const BEST_KEY = 'sky-type:last-light:best';
+
+const stage = document.querySelector('#stage');
+const seq = buildSequence(LEVEL.lines);
+let layout = computeLayout(innerWidth, innerHeight);
+
+// ---- renderer ----
+const renderer = new THREE.WebGLRenderer({ canvas: document.querySelector('#world'), antialias: false, powerPreference: 'high-performance' });
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x05030f);
+const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 4000); // never moves: ships are aligned to it
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.75, 0.55, 0.72);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+const environment = createEnvironment({ scene, camera, renderer, layout });
+const cockpit = createCockpit({ scene, camera, renderer, layout });
+const fleet = createFleet({ scene, camera, renderer, layout });
+const weapons = createWeapons({ scene, camera, renderer, layout });
+const audio = createAudio();
+const keyboard = await createKeyboardHud({ canvas: document.querySelector('#hud') });
+
+// ---- game ----
+let run, paused = false, best = loadBest(), shake = 0, lean = 0, doneT = 0, resultsUp = false, boot = 0, speed = 0.3;
+let calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function loadBest() {
+  try { const b = JSON.parse(localStorage.getItem(BEST_KEY)); return Number.isFinite(b?.wpm) && Array.isArray(b.kills) ? b : null; } catch { return null; }
+}
+
+function onEvent(type, e) {
+  if (type === 'range') audio.range();
+  if (type === 'kill') {
+    const key = KEY[e.code];
+    const p = keyInWorld(layout, e.code);
+    const hand = key.hand === 'B' ? (e.i % 2 ? 'L' : 'R') : key.hand;
+    const endsWord = e.code === 'Space';
+    weapons.hit({ ...p, color: key.color, hand, both: key.hand === 'B', heat: run.heat, endsWord });
+    cockpit.recoil(hand);
+    if (key.hand === 'B') cockpit.recoil(hand === 'L' ? 'R' : 'L');
+    keyboard.press(e.code);
+    audio.hit({ heat: run.heat, streak: e.streak, pan: (p.x / 8), endsWord, char: e.char, index: e.i, last: e.last });
+    shake = Math.min(1, shake + (endsWord ? 0.3 : 0.14));
+    lean += (key.hand === 'L' ? -1 : key.hand === 'R' ? 1 : 0) * 0.25;
+  }
+  if (type === 'dud') {
+    const key = KEY[e.code];
+    const hand = key.hand === 'B' ? 'R' : key.hand;
+    weapons.dud({ ...keyInWorld(layout, e.code), hand });
+    cockpit.recoil(hand);
+    keyboard.wrong(e.code);
+    audio.dud();
+  }
+  if (type === 'done') {
+    doneT = 0; resultsUp = false;
+    weapons.finale();
+    environment.celebrate();
+    audio.finale();
+  }
+}
+
+function newRun() {
+  run = new Run(seq, onEvent);
+  keyboard.setHeat(null);
+  resultsUp = false;
+}
+
+function launch() {
+  audio.unlock();
+  if (run.phase !== 'ready') newRun();
+  paused = false;
+  overlay.screen(null);
+  audio.start();
+  run.start();
+}
+
+function setPaused(p) {
+  if (p === paused || (p && run.phase !== 'intro' && run.phase !== 'playing')) return;
+  paused = p;
+  overlay.screen(p ? 'pause' : null);
+  p ? audio.pause() : audio.resume();
+}
+
+function showResults() {
+  resultsUp = true;
+  const wpm = run.wpm;
+  const stats = Object.entries(run.perKey).map(([code, s]) => ({ code, cost: (s.timed ? s.time / s.timed : 0) + (s.duds / Math.max(1, s.hits)) * 0.6, hits: s.hits }));
+  const sorted = stats.map((s) => s.cost).sort((a, b) => a - b);
+  const mid = sorted[sorted.length >> 1] || 1;
+  const heat = {};
+  for (const s of stats) {
+    const over = Math.min(1, Math.max(0, (s.cost / mid - 1) / 1.2));
+    heat[s.code] = over > 0.12 ? [0xff4030, 0.35 + 0.65 * over] : [0x22e6ff, 0.22];
+  }
+  keyboard.setHeat(heat);
+  const isBest = !best || wpm > best.wpm;
+  overlay.results({ wpm, accuracy: run.accuracy, bestStreak: run.bestStreak, best, isBest,
+    slow: stats.filter((s) => s.cost > mid * 1.15).sort((a, b) => b.cost - a.cost).slice(0, 4).map((s) => s.code) });
+  if (isBest) {
+    best = { wpm, accuracy: run.accuracy, kills: run.kills.map((t) => +t.toFixed(3)) };
+    try { localStorage.setItem(BEST_KEY, JSON.stringify(best)); } catch { /* private mode: play on without a saved best */ }
+  }
+  overlay.screen('results');
+}
+
+const overlay = createOverlay(document.querySelector('#overlay'), {
+  level: LEVEL,
+  on: {
+    start: launch, again: launch, resume: () => setPaused(false),
+    restart: () => { newRun(); launch(); },
+    mute: () => { audio.setMuted(!audio.muted); overlay.setting('mute', !audio.muted); },
+    calm: () => { calm = !calm; overlay.setting('calm', !calm); },
+  },
+});
+overlay.setting('calm', !calm);
+
+addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return; // leave browser shortcuts alone
+  if (e.code === 'Tab' && (paused || run.phase === 'ready' || resultsUp)) return; // menus stay reachable
+  const onButton = e.target.closest?.('button') && (e.code === 'Enter' || e.code === 'Space');
+  if (onButton) { if (e.repeat) e.preventDefault(); return; }
+  if (KEY[e.code]) e.preventDefault(); // space scrolls, ' and / open quick find
+  if (e.repeat) return;
+  if (e.code === 'Escape') { setPaused(!paused); return; }
+  if (paused) { if (e.code === 'Enter') setPaused(false); return; }
+  if (run.phase === 'ready') { if (e.code === 'Space' || e.code === 'Enter') launch(); return; }
+  if (run.phase === 'done') { if (resultsUp && e.code === 'Enter') launch(); return; }
+  run.press(e.code);
+});
+addEventListener('blur', () => setPaused(true));
+document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
+
+// ---- resolution ----
+let scale = Math.min(devicePixelRatio || 1, 1.5), slow = 0;
+function resize() {
+  layout = computeLayout(innerWidth, innerHeight);
+  camera.aspect = layout.width / layout.height;
+  camera.updateProjectionMatrix();
+  renderer.setPixelRatio(scale);
+  renderer.setSize(layout.width, layout.height, false);
+  composer.setPixelRatio(scale);
+  composer.setSize(layout.width, layout.height);
+  for (const part of [environment, cockpit, fleet, weapons, keyboard, overlay]) part.resize(layout);
+}
+addEventListener('resize', resize);
+
+// ---- frame ----
+function convoy() {
+  const out = [];
+  const from = Math.max(0, run.head);
+  const to = Math.min(seq.length - 1, Math.floor(run.front) + LOOKAHEAD);
+  for (let i = from; i <= to; i++) {
+    const s = seq[i], ahead = i - run.front;
+    out.push({ i, char: s.char, code: s.code, ahead, depth: depthAt(ahead), ...keyInWorld(layout, s.code), color: KEY[s.code].color, inRange: run.inRange && i === run.head });
+  }
+  return out;
+}
+
+const timer = new THREE.Timer();
+timer.connect(document);
+let clock = 0;
+newRun();
+resize();
+overlay.screen('title');
+
+function frame() {
+  timer.update();
+  const raw = Math.max(timer.getDelta(), 0);
+  const dt = Math.min(raw, 0.1);
+  if (!paused) {
+    clock += dt;
+    run.update(dt);
+    boot = Math.min(1, boot + dt / 1.1);
+    if (run.phase === 'done') { doneT += dt; if (doneT > 1.8 && !resultsUp) showResults(); }
+    const want = run.phase === 'ready' ? 0.25 : run.phase === 'done' ? 1 : 0.4 + 0.6 * run.heat;
+    speed += (want - speed) * Math.min(1, dt * 1.5);
+    lean *= Math.exp(-dt * 2.2);
+    shake = Math.max(0, shake - dt * 2.6);
+    const s = { speed, heat: run.heat, lean, phase: run.phase, calm };
+    const ships = convoy();
+    environment.update(dt, clock, s);
+    cockpit.update(dt, clock, s);
+    fleet.update(dt, clock, ships, s);
+    weapons.update(dt, clock, s);
+    audio.update({ heat: run.heat, rhythm: run.rhythm, phase: run.phase });
+    // Shake moves world and HUD as one sheet, so ships never slide off their keys.
+    const k = calm ? 0 : shake * shake * 5;
+    stage.style.transform = k > 0.02 ? `translate3d(${Math.sin(clock * 71) * k}px,${Math.sin(clock * 93) * k}px,0)` : '';
+  }
+  const head = run.phase === 'playing' || run.phase === 'intro' ? seq[run.head] : null;
+  keyboard.update(paused ? 0 : dt, clock, {
+    targetCode: run.inRange ? head?.code : null,
+    nearCode: head && !run.inRange ? head.code : null,
+    nearness: head ? Math.max(0, 1 - (run.head - run.front)) : 0,
+    boot, dim: paused ? 0.45 : 1,
+  });
+  if (!paused || document.hasFocus()) composer.render(dt);
+  overlay.update(run, best && (run.phase === 'playing' || run.phase === 'done') ? best.kills.filter((t) => t <= run.time).length : null);
+
+  // Drop resolution, never timing, on a machine that cannot keep up.
+  slow = raw > 0.022 ? slow + 1 : Math.max(0, slow - 0.5);
+  if (slow > 90 && scale > 0.7) { scale = Math.max(0.7, scale * 0.8); slow = 0; resize(); }
+}
+renderer.setAnimationLoop(frame);
+
+if (import.meta.env.DEV) {
+  window.render_game_to_text = () => JSON.stringify({ phase: run.phase, index: run.head, inRange: run.inRange, duds: run.duds, streak: run.streak, paused, results: resultsUp, expected: run.expected?.code ?? null });
+  window.__sky = { get run() { return run; }, get layout() { return layout; }, get scale() { return scale; }, camera, scene, renderer, fleet, weapons, seq, convoy, THREE };
+}
