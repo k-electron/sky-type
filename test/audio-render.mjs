@@ -2,7 +2,7 @@
 import { chromium } from 'playwright';
 const browser = await chromium.launch({ channel: 'chrome' });
 const page = await browser.newPage();
-await page.goto((process.env.URL ?? 'http://127.0.0.1:5180') + '/src/run.js'); // any same-origin page: the game itself need not run
+await page.goto((process.env.URL ?? 'http://127.0.0.1:5173') + '/src/run.js'); // any same-origin page: the game itself need not run
 let failed = 0;
 const ok = (name, pass, detail) => { if (!pass) failed++; console.log(`${pass ? 'ok  ' : 'FAIL'} ${name}  ${detail}`); };
 

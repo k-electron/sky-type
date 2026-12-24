@@ -8,7 +8,7 @@ await mkdir(out, { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'] });
 const p = await (await browser.newContext({ viewport: { width: size[0], height: size[1] } })).newPage();
 p.on('pageerror', (e) => console.log('PAGE ERROR', e.message));
-await p.goto(process.env.URL ?? 'http://127.0.0.1:5180');
+await p.goto(process.env.URL ?? 'http://127.0.0.1:5173');
 await p.waitForFunction(() => window.__sky);
 await p.keyboard.press('Space');
 await p.waitForFunction(() => window.__sky.run.inRange);

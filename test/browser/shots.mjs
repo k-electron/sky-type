@@ -10,7 +10,7 @@ const browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'
 const p = await (await browser.newContext({ viewport: { width: size[0], height: size[1] }, deviceScaleFactor: dpr })).newPage();
 p.on('pageerror', (e) => console.log('PAGE ERROR', e.message));
 p.on('console', (m) => { if (['error', 'warning'].includes(m.type())) console.log(m.type(), m.text()); });
-await p.goto(process.env.URL ?? 'http://127.0.0.1:5180');
+await p.goto(process.env.URL ?? 'http://127.0.0.1:5173');
 await p.waitForFunction(() => window.__sky);
 if (!title) await p.keyboard.press('Space');
 const codes = await p.evaluate(() => window.__sky.seq.map((s) => s.code));

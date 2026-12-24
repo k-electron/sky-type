@@ -112,3 +112,38 @@ test('the clock counts real time even when ship movement is clamped', () => {
   for (let i = 0; i < 10; i++) run.update(0.1, 0.2);
   assert.ok(Math.abs(run.time - 2) < 1e-9);
 });
+
+test('while a ship waits the queue keeps closing, never reaches range, and never jumps', () => {
+  const run = begin('abcdef');
+  let last = [1, 2, 3].map((i) => run.ahead(i));
+  const step = (biggest) => {
+    run.update(1 / 60);
+    const now = [1, 2, 3].map((i) => run.ahead(i));
+    now.forEach((a, k) => { assert.ok(a <= last[k] + 1e-9 && last[k] - a < biggest); });
+    last = now;
+  };
+  for (let i = 0; i < 300; i++) step(0.01);
+  assert.equal(run.ahead(0), 0);
+  assert.ok(run.ahead(1) < 0.8 && run.ahead(1) > 0.7);
+  run.press('KeyA');
+  assert.ok(Math.abs(run.ahead(1) - last[0]) < 1e-9);
+  step(0.2);
+});
+
+test('slow keys: jitter is not coaching, a real struggle is', () => {
+  const type = (delay) => {
+    const run = begin(LEVEL.lines.join(' '));
+    let s = 7;
+    const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    while (run.phase !== 'done') {
+      const code = run.expected.code;
+      for (let t = 0; t < delay(code) * (0.75 + 0.5 * rnd()); t += 1 / 120) run.update(1 / 120);
+      run.press(code);
+      if (!run.expected) for (let i = 0; i < 60; i++) run.update(1 / 60);
+    }
+    return run.slowKeys();
+  };
+  assert.deepEqual(type(() => 0.2), []);
+  const slow = type((c) => (c === 'KeyP' || c === 'KeyY' ? 0.6 : 0.2));
+  assert.deepEqual(slow.slice().sort(), ['KeyP', 'KeyY']);
+});

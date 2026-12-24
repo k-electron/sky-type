@@ -4,7 +4,7 @@ import { chromium } from 'playwright';
 const browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'] });
 for (const [w, h, dpr] of [[1440, 900, 2], [1920, 1080, 1]]) {
   const p = await (await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: dpr })).newPage();
-  await p.goto(process.env.URL ?? 'http://127.0.0.1:5180');
+  await p.goto(process.env.URL ?? 'http://127.0.0.1:5173');
   await p.waitForFunction(() => window.__sky);
   await p.keyboard.press('Space');
   await p.waitForFunction(() => window.__sky.run.inRange);

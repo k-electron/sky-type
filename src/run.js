@@ -7,6 +7,7 @@ import { KEY } from './layout.js';
 const INTRO_FROM = 7; // ships of approach before the first one arrives
 const INTRO_TIME = 2.4;
 const BUFFERED_ADVANCE = 0.045; // seconds to pull the next ship in when its key is already pressed
+const CREEP = { most: 0.24, time: 1.1 }; // how far, in places, the queue edges up behind a waiting ship
 const ADVANCE = { min: 0.085, max: 0.36, ofRhythm: 0.6 };
 
 export class Run {
@@ -17,6 +18,7 @@ export class Run {
     this.head = 0;
     this.front = -INTRO_FROM;
     this.u = 0; // progress of the current advance, 0..1
+    this.creep = 0;
     this.pending = 0; // correct keys pressed before their ship arrived
     this.time = 0; // seconds since the first ship came into range
     this.streak = 0;
@@ -37,6 +39,8 @@ export class Run {
   }
 
   get inRange() { return this.phase === 'playing' && this.front === this.head; }
+  /** How many places ship i is from shoot range. The rest keep closing in while the first one waits. */
+  ahead(i) { return i - this.front - (i > this.head ? this.creep : 0); }
   get expected() { return this.seq[this.head + this.pending] ?? null; }
   get progress() { return this.head / this.seq.length; }
   get accuracy() { const hits = this.head; return hits + this.duds ? hits / (hits + this.duds) : 1; }
@@ -90,12 +94,32 @@ export class Run {
     this.streak++;
     this.bestStreak = Math.max(this.bestStreak, this.streak);
     this.kills.push(this.time);
-    this.u = 0;
+    // Carry the creep into the next advance, so no ship ever jumps.
+    this.front += this.creep;
+    this.u = 1 - Math.sqrt(1 - this.creep);
+    this.creep = 0;
     this.emit('kill', { ...target, streak: this.streak, last: this.head === this.seq.length });
     if (this.head === this.seq.length) {
       this.phase = 'done';
       this.emit('done');
     }
+  }
+
+  /**
+   * Keys that really cost time, worst first. A key seen once or twice proves little, so each
+   * average is pulled towards the typical one by two imaginary ordinary presses.
+   */
+  slowKeys(most = 4) {
+    const seen = Object.entries(this.perKey).filter(([, s]) => s.timed);
+    if (!seen.length) return [];
+    const means = seen.map(([, s]) => s.time / s.timed).sort((a, b) => a - b);
+    const typical = means[means.length >> 1];
+    return seen
+      .map(([code, s]) => ({ code, cost: (s.time + 2 * typical) / (s.timed + 2) / typical }))
+      .filter((k) => k.cost > 1.2)
+      .sort((a, b) => b.cost - a.cost)
+      .slice(0, most)
+      .map((k) => k.code);
   }
 
   advanceTime() {
@@ -118,6 +142,7 @@ export class Run {
     }
     if (this.phase !== 'playing') return;
     this.time += clock;
+    if (this.inRange) this.creep += (CREEP.most - this.creep) * (1 - Math.exp(-dt / CREEP.time));
     // Spend the whole step, so a slow frame can clear several queued shots, one ship at a time.
     let left = dt;
     while (left > 0 && this.phase === 'playing' && this.front < this.head) {

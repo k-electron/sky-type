@@ -137,7 +137,7 @@ export async function createKeyboardHud({ canvas }) {
       if (k.label.length > 1) {
         glyph(k.label, r.left + u * 0.14, r.top + r.h - u * 0.2, Math.max(8, u * 0.2), 'left', 500);
       } else if (k.shifted) {
-        const digit = k.row === 0;
+        const digit = k.row < 2; // tall glyphs need the smaller size to clear the one above
         glyph(k.shifted, r.left + u * 0.16, r.top + u * 0.25, u * 0.25, 'left', 500);
         glyph(k.label, r.left + u * 0.16, r.top + u * (digit ? 0.66 : 0.64), u * (digit ? 0.36 : 0.46), 'left', digit ? 600 : 700);
       } else if (k.label) {

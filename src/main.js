@@ -112,18 +112,15 @@ function setPaused(p) {
 function showResults() {
   resultsUp = true;
   const wpm = run.wpm;
-  const stats = Object.entries(run.perKey).map(([code, s]) => ({ code, cost: (s.timed ? s.time / s.timed : 0) + (s.duds / Math.max(1, s.hits)) * 0.6, hits: s.hits }));
-  const sorted = stats.map((s) => s.cost).sort((a, b) => a - b);
-  const mid = sorted[sorted.length >> 1] || 1;
-  const slow = stats.filter((s) => s.cost > mid * 1.15).sort((a, b) => b.cost - a.cost).slice(0, 4);
+  const slow = run.slowKeys();
   const heat = Object.fromEntries(Object.keys(KEY).map((c) => [c, [0x4a5878, 0.02]])); // keys the level never used
-  for (const s of stats) heat[s.code] = [0x22e6ff, 0.22];
-  slow.forEach((s, i) => { heat[s.code] = [0xff4030, 1 - i * 0.15]; });
+  for (const code of Object.keys(run.perKey)) heat[code] = [0x22e6ff, 0.22];
+  slow.forEach((code, i) => { heat[code] = [0xff4030, 1 - i * 0.15]; });
   keyboard.setHeat(heat);
   best = loadBest() ?? best; // another tab may have flown since
   const isBest = !best || wpm > best.wpm;
   overlay.results({ wpm, accuracy: run.accuracy, bestStreak: run.bestStreak, best, isBest,
-slow: slow.map((s) => s.code) });
+slow });
   if (isBest) {
     best = { wpm, accuracy: run.accuracy, kills: run.kills.map((t) => +t.toFixed(3)) };
     try { localStorage.setItem(BEST_KEY, JSON.stringify(best)); } catch { /* private mode: play on without a saved best */ }
@@ -188,7 +185,7 @@ function convoy() {
   const from = Math.max(0, run.head);
   const to = Math.min(seq.length - 1, Math.floor(run.front) + LOOKAHEAD);
   for (let i = from; i <= to; i++) {
-    const s = seq[i], ahead = i - run.front;
+    const s = seq[i], ahead = run.ahead(i);
     out.push({ i, char: s.char, code: s.code, ahead, depth: depthAt(ahead), ...keyInWorld(layout, s.code), color: KEY[s.code].color, inRange: run.inRange && i === run.head });
   }
   return out;
