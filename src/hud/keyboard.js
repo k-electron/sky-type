@@ -74,7 +74,8 @@ void main() {
 
 export async function createKeyboardHud({ canvas }) {
   const font = '"Chakra Petch"';
-  await Promise.all([document.fonts.load(`600 20px ${font}`), document.fonts.load(`500 12px ${font}`)]).catch(() => {});
+  const symbols = '"Share Tech Mono"'; // Chakra's ( looks like [ and its * like a dot
+  await Promise.all([document.fonts.load(`600 20px ${font}`), document.fonts.load(`500 12px ${font}`), document.fonts.load(`20px ${symbols}`)]).catch(() => {});
 
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: false, premultipliedAlpha: true });
   renderer.setClearColor(0, 0);
@@ -122,8 +123,8 @@ export async function createKeyboardHud({ canvas }) {
     g.globalCompositeOperation = 'lighter';
     g.textBaseline = 'middle';
     const u = layout.u;
-    const glyph = (text, x, y, size, align, weight = 600) => {
-      g.font = `${weight} ${size}px ${font}`;
+    const glyph = (text, x, y, size, align, weight = 600, face = font) => {
+      g.font = `${weight} ${size}px ${face}`;
       g.textAlign = align;
       g.lineJoin = 'round';
       g.lineWidth = Math.max(size * 0.24, u * 0.1);
@@ -138,7 +139,7 @@ export async function createKeyboardHud({ canvas }) {
         glyph(k.label, r.left + u * 0.14, r.top + r.h - u * 0.2, Math.max(8, u * 0.2), 'left', 500);
       } else if (k.shifted) {
         const digit = k.row < 2; // tall glyphs need the smaller size to clear the one above
-        glyph(k.shifted, r.left + u * 0.16, r.top + u * 0.25, u * 0.25, 'left', 500);
+        glyph(k.shifted, r.left + u * 0.15, r.top + u * 0.27, u * 0.33, 'left', 400, symbols);
         glyph(k.label, r.left + u * 0.16, r.top + u * (digit ? 0.66 : 0.64), u * (digit ? 0.36 : 0.46), 'left', digit ? 600 : 700);
       } else if (k.label) {
         glyph(k.label, r.left + u * 0.16, r.top + u * 0.34, u * 0.42, 'left');
