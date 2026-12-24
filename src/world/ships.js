@@ -27,6 +27,7 @@ const hullFrag = /* glsl */ `
 uniform vec3 uHue; uniform float uFar, uFade, uDock, uTime, uSeed; uniform vec2 uSize;
 varying vec3 vN; varying vec3 vP; varying vec3 vW; varying float vM;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1)) + uSeed) * 43758.5453); }
+float sq(float x) { return x * x; }
 void main() {
   vec3 n = normalize(vN);
   vec3 v = normalize(-vW);
@@ -43,15 +44,16 @@ void main() {
   float rim = pow(max(0., 1. - abs(dot(n, v))), 2.5); // MSAA extrapolates varyings: never pow() a negative
   hull += uHue * rim * .3;
   // the middle distance is seen through dark key glass, so lift it
-  hull *= 2.6 - .8 * uDock;
+  float big = step(3., uSize.x / uSize.y); // the carrier has plenty of plate already
+  hull *= mix(3.8, 1.7, big) * (1. - uDock) + 2. * uDock;
   // a few pixels wide, the ship must still say which finger it wants
-  hull += uHue * uFar * .55;
+  hull += uHue * uFar * mix(.55, .3, big);
 
   float pulse = .5 + .5 * sin(uTime * 9.);
-  float sweep = exp(-pow((fract(uTime * .9 + uSeed) * 2.4 - 1.2 - (vP.x + vP.y) * uSize.y / uSize.x) * 6., 2.));
-  float power = mix(1.35 - .35 * uFar, .72 + .22 * pulse, uDock);
+  float sweep = exp(-sq((fract(uTime * .9 + uSeed) * 2.4 - 1.2 - (vP.x + vP.y) * uSize.y / uSize.x) * 6.));
+  float power = mix(1.35 - .35 * uFar, .95 + .22 * pulse, uDock);
   // docked, light gathers low and right so the legend in the upper left stays readable
-  float quiet = mix(1., .12 + .88 * smoothstep(-.55, .35, vP.x * uSize.y / uSize.x - vP.y), uDock);
+  float quiet = mix(1., .28 + .72 * smoothstep(-.55, .35, vP.x * uSize.y / uSize.x - vP.y), uDock);
   vec3 trim = uHue * power * quiet + vec3(1.) * sweep * uDock * .35;
   vec3 hot = mix(uHue, vec3(1.), .3 + .3 * uDock * pulse) * mix(1.15, 1.2, uDock);
   // cabin lights: small square ports along the decks
@@ -149,7 +151,9 @@ export function createFleet({ scene }) {
     // 0 at the key, 1 in open flight. Every wobble is scaled by it, so a docked ship is exact.
     const free = THREE.MathUtils.smoothstep(ahead, 0, 0.8);
     const sway = free * (calm ? 0.4 : 1);
-    const roll = Math.sin(t * 1.7 + i * 2.4) * 0.3 * sway;
+    // the middle distance is where you can see them fly, so that is where they bank hardest
+    const flown = THREE.MathUtils.smoothstep(ahead, 0.15, 1.1) * (1 - THREE.MathUtils.smoothstep(ahead, 3.5, 6)) * (calm ? 0.3 : 1);
+    const roll = Math.sin(t * 1.7 + i * 2.4) * (0.24 * sway + 0.3 * flown) - Math.sign(x) * 0.2 * flown;
     const pitch = Math.sin(t * 1.3 + i * 1.1) * 0.12 * sway - 0.16 * free;
     const yaw = Math.cos(t * 1.1 + i * 1.9) * 0.16 * sway - Math.sign(x) * 0.12 * free;
     R.makeRotationFromEuler(E.set(pitch, yaw, w > h * 3 ? roll * 0.3 : roll));

@@ -78,14 +78,14 @@ void main() {
     }
   }
 
-  // sunrise shafts for the end of the level
+  // the sun comes up behind the arcology, which stays a silhouette against it
   if (uDawn > .001) {
-    vec2 s = q - vec2(0., .07);
-    float ang = atan(s.x, s.y);
-    float shaft = noise(vec2(ang * 7. + uTime * .05, 1.3)) * noise(vec2(ang * 17. - uTime * .07, 7.1));
-    c += vec3(.75, .33, .17) * shaft * exp(-length(s) * 1.7) * uDawn * smoothstep(-.06, .10, q.y) * (1. - .75 * spire);
-    float disc = 1. - smoothstep(.105, .112, length(s - vec2(0., -.03 + .05 * uDawn)));
-    c += vec3(1.2, .62, .28) * disc * uDawn * uDawn * step(0., q.y) * (1. - .85 * body);
+    float r = length(q - SUN + vec2(0., .16 * (1. - uDawn)));
+    float low = smoothstep(.05, .20, q.y); // melts into the haze where the street ends
+    float disc = 1. - smoothstep(.205, .205 + aa * 1.5, r);
+    float slats = smoothstep(.0, .012, abs(fract((q.y - uTime * .006) * 26.) - .5) - .10 - 1.6 * max(0., SUN.y - q.y));
+    c += vec3(2.3, 1.05, .34) * disc * mix(.25, 1., slats) * uDawn * low * (1. - .93 * body);
+    c += vec3(1.2, .42, .16) * exp(-max(r - .205, 0.) * 11.) * uDawn * low * (1. - .7 * body);
   }
   gl_FragColor = vec4(c, 1.);
 }`;
@@ -135,6 +135,9 @@ void main() {
   float lit = mix(on * m.x * m.y, .085, smoothstep(.30, .95, px));
   vec3 glass = mix(tint, vec3(.50, .48, .95), step(.93, room) * .7) * (.22 + .85 * fract(room * 17.));
   c += glass * lit * (1. - flat_) * (.95 - .55 * uDawn);
+  // sunrise reflections: panes that face down the street flare gold nearer the sun
+  float toSun = exp(-length((q - SUN) * vec2(.8, 1.)) * 1.9);
+  float pane = mix(step(.52, fract(room * 31.)) * m.x * m.y, .30, smoothstep(.30, .95, px));
 
   // neon: corner tubes on some, belt lines on others, and a pulse that climbs with the streak
   float edge = halfF.x - abs(f.x);
@@ -151,9 +154,13 @@ void main() {
   c += vec3(.85, .10, .62) * under * bridge * (1. - flat_) * (1.3 + uHeat);
 
   c *= quiet(q);
-  // dawn catches the faces that look down the street
-  c += vec3(.24, .08, .075) * uDawn * (xFace ? .30 : .05) * exp(-vDepth * .001);
-  float fog = 1. - exp(-pow(max(vDepth, 0.) * .00165, 1.25));
+  // Sunlight grades with height and with closeness to the sun, so no wall turns into a flat
+  // sheet of colour. Faces turned to the camera are backlit and stay dark.
+  float lift = smoothstep(-70., 120., vY);
+  vec3 sun = vec3(1., .40, .15) * uDawn * toSun * lift * (1. - flat_);
+  c += sun * (xFace ? .20 + 1.5 * pane : .02);
+  c += vec3(.012, .006, .030) * uDawn * lift;
+  float fog = 1. - exp(-pow(max(vDepth, 0.) * mix(.00165, .0021, uDawn), 1.25));
   c = mix(c, haze(q), clamp(fog, 0., 1.));
   gl_FragColor = vec4(c, 1.);
 }`;
@@ -270,8 +277,21 @@ void main() {
   float dash = step(.5, fract(w.y / 26.));
   c += vec3(.16, .14, .5) * (1. - smoothstep(.3, .3 + fwidth(w.x) * 1.5, lane)) * dash * .5;
   c *= quiet(q) * 1.15;
-  float fog = 1. - exp(-pow(d * .0021, 1.2));
+  float fog = 1. - exp(-pow(max(d, 0.) * .0021, 1.2));
   gl_FragColor = vec4(mix(c, haze(q), clamp(fog, 0., 1.)), 1.);
+}`;
+
+// ---- god rays, laid over the whole city at the end of the level --------------------
+const RAY_FRAG = /* glsl */ `
+${COMMON}
+void main() {
+  vec2 q = screenPos(), s = q - SUN;
+  float r = length(s);
+  vec2 dir = s / max(r, 1e-4); // noise on the direction itself, so there is no seam where an angle wraps
+  float n = noise(dir * 5.5 + uTime * .05) * .6 + noise(dir * 13. - uTime * .07) * .4;
+  float shaft = smoothstep(.40, .78, n);
+  float a = shaft * exp(-r * 1.25) * smoothstep(.05, .22, r) * smoothstep(-.12, .22, q.y);
+  gl_FragColor = vec4(vec3(1., .46, .18) * a * .85 * uDawn, 1.);
 }`;
 
 // ---- rain ----------------------------------------------------------------------
@@ -295,7 +315,7 @@ varying float vA;
 void main() {
   vec2 q = screenPos();
   vec3 c = mix(vec3(.20, .20, .52), vec3(.50, .22, .85), uHeat);
-  gl_FragColor = vec4(c * vA * mix(.22, 1., smoothstep(-.05, .3, q.y)) * smoothstep(.10, .55, length(q)) * (.55 + .7 * uStreak) * (1. - .8 * uDawn), 1.);
+  gl_FragColor = vec4(c * vA * mix(.07, 1., smoothstep(-.02, .32, q.y)) * smoothstep(.10, .55, length(q)) * (.55 + .7 * uStreak) * (1. - .8 * uDawn), 1.);
 }`;
 
 export function createEnvironment({ scene, layout }) {
@@ -400,7 +420,7 @@ export function createEnvironment({ scene, layout }) {
   let rain;
   {
     const r = rng(77), pos = [], drop = [];
-    for (let i = 0; i < 620; i++) {
+    for (let i = 0; i < 410; i++) {
       const d = [r() * Math.PI * 2, 15 + r() ** 0.7 * 60, r() * 260, 0.7 + r() * 0.6];
       for (const end of [0, 1]) { pos.push(end, 0, 0); drop.push(...d); }
     }
@@ -412,6 +432,13 @@ export function createEnvironment({ scene, layout }) {
     rain.renderOrder = -60;
     root.add(rain);
   }
+
+  // just outside the windscreen, so the frame stays in front. No ships are left by now.
+  const rays = new THREE.Mesh(tri, make(`varying vec4 vClip; void main() { vec4 d = projectionMatrix * vec4(0., 0., -9., 1.); gl_Position = vec4(position.xy, d.z / d.w, 1.); ${CLIP} }`, RAY_FRAG, additive));
+  rays.frustumCulled = false;
+  rays.renderOrder = -50;
+  rays.visible = false;
+  scene.add(rays);
 
   let dawn = 0, dawning = false, bank = 0;
   const env = {
@@ -425,6 +452,7 @@ export function createEnvironment({ scene, layout }) {
       shared.uSpeed.value = s.speed;
       shared.uHeat.value += (s.heat - shared.uHeat.value) * Math.min(1, dt * 2.5);
       shared.uDawn.value = dawn * dawn * (3 - 2 * dawn);
+      rays.visible = dawn > 0;
       shared.uScroll.value = (shared.uScroll.value + v * dt) % LENGTH;
       shared.uRain.value += v * 0.9 * dt;
       const streak = s.calm ? 0.25 : 0.2 + 0.45 * s.speed + 0.35 * s.heat;

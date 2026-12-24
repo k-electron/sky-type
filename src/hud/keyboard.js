@@ -35,7 +35,7 @@ void main() {
   float edge = line * (.42 + .35 * near + 1. * max(target, max(press, err)) + .4 * vHeat.a);
 
   // glass: dark enough to read legends over city lights, clear once a ship sits behind it
-  float glass = inside * mix(.58, .10, target) ;
+  float glass = inside * mix(.42, .10, target) ;
   vec3 col = vec3(.012, .016, .05) * glass;
   float a = glass;
 

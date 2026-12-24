@@ -114,14 +114,20 @@ export class Run {
     }
     if (this.phase !== 'playing') return;
     this.time += dt;
-    // At most one ship can arrive and fall per step, whatever dt is.
-    if (this.front < this.head) {
-      this.u = Math.min(1, this.u + dt / this.advanceTime());
-      this.front = this.u === 1 ? this.head : this.head - 1 + ease(this.u);
-      if (this.front === this.head) {
-        this.emit('range', this.seq[this.head]);
-        if (this.pending) this.fire();
+    // Spend the whole step, so a slow frame can clear several queued shots, one ship at a time.
+    let left = dt;
+    while (left > 0 && this.phase === 'playing' && this.front < this.head) {
+      const need = (1 - this.u) * this.advanceTime();
+      if (left < need) {
+        this.u += left / this.advanceTime();
+        this.front = this.head - 1 + ease(this.u);
+        return;
       }
+      left -= need;
+      this.u = 1;
+      this.front = this.head;
+      this.emit('range', this.seq[this.head]);
+      if (this.pending) this.fire();
     }
   }
 }

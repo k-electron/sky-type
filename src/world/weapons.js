@@ -68,6 +68,7 @@ void main() {
 const burstFrag = /* glsl */ `
 varying vec2 vP; varying vec4 vSize; varying vec4 vHue; varying float vAge;
 float box(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
+float sq(float x) { return x * x; } // pow() of a negative base is undefined
 void main() {
   float left = clamp(1. - vAge, 0., 1.); // MSAA extrapolates varyings: never pow() a negative
   float out1 = 1. - left * left * left;
@@ -76,16 +77,16 @@ void main() {
   float unit = vSize.y;
   if (vHue.a < .5) {
     float d = box(vP, vSize.xy * .5 + grow, unit * .1 + grow * .8);
-    float ring = exp(-pow(d / (unit * .055), 2.)) * pow(left, 1.6);
+    float ring = exp(-sq(d / (unit * .055))) * pow(left, 1.6);
     float flash = pow(max(0., 1. - vAge * 3.6), 2.) * smoothstep(unit * .12, -unit * .45, box(vP, vSize.xy * .5, unit * .1));
     col = vHue.rgb * ring * 1.5 + mix(vHue.rgb, vec3(1.), .55) * flash * vSize.w;
   } else if (vHue.a < 1.5) {
     float d = length(vP) - (unit * .16 + grow);
     float broken = step(0., sin(atan(vP.y, vP.x) * 7. + 2.));
-    col = vHue.rgb * exp(-pow(d / (unit * .035), 2.)) * broken * (1. - vAge) * .55;
+    col = vHue.rgb * exp(-sq(d / (unit * .035))) * broken * (1. - vAge) * .55;
   } else {
     float d = length(vP) - grow;
-    col = vHue.rgb * exp(-pow(d / (unit * (.05 + .12 * vAge)), 2.)) * pow(left, 1.8) * 1.4;
+    col = vHue.rgb * exp(-sq(d / (unit * (.05 + .12 * vAge)))) * pow(left, 1.8) * 1.4;
   }
   gl_FragColor = vec4(col, 1.);
 }`;

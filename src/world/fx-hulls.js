@@ -23,17 +23,19 @@ class Hull {
 
   /** Join polygons (counter-clockwise seen from the front) from back to front, then cap the front. */
   loft(rings, mats, cap = 0) {
+    // a ring's depth is a number, or a function of x and y for swept shapes
+    const at = ([x, y], z) => [x, y, typeof z === 'function' ? z(x, y) : z];
     for (let r = 0; r + 1 < rings.length; r++) {
       const [A, za] = rings[r], [B, zb] = rings[r + 1];
       for (let i = 0; i < A.length; i++) {
         const j = (i + 1) % A.length;
-        const a = [...A[i], za], b = [...A[j], za], c = [...B[j], zb], d = [...B[i], zb];
+        const a = at(A[i], za), b = at(A[j], za), c = at(B[j], zb), d = at(B[i], zb);
         this.tri(a, b, c, mats[r] ?? 0);
         this.tri(a, c, d, mats[r] ?? 0);
       }
     }
     const [F, z] = rings.at(-1);
-    for (let i = 1; i + 1 < F.length; i++) this.tri([...F[0], z], [...F[i], z], [...F[i + 1], z], cap);
+    for (let i = 1; i + 1 < F.length; i++) this.tri(at(F[0], z), at(F[i], z), at(F[i + 1], z), cap);
     return this;
   }
 
@@ -69,47 +71,66 @@ function eye(h, x, y, r, z, n = 8, sy = 1) {
   h.loft([[disc(x, y, r * 1.45, n, sy), z - 0.1], [disc(x, y, r * 1.3, n, sy), z + 0.05], [disc(x, y, r, n, sy), z + 0.02]], [0, 1], 2);
 }
 
-/** Brute: a slab-faced ram with a wide glowing maw. */
-function brute() {
-  const h = new Hull();
-  h.loft([[plate(0, 0, 0.34, 0.34, 0.12), -0.9], [plate(0, 0, 0.47, 0.47, 0.09), -0.16], [plate(0, 0, 0.5, 0.5, 0.09), 0], [plate(0, 0, 0.45, 0.45, 0.08), 0.1]], [0, 0, 1], 0);
-  h.loft([[plate(0, 0.09, 0.36, 0.3, 0.1), 0.1], [plate(0, 0.1, 0.24, 0.2, 0.08), 0.34]], [0], 0);
-  // jaw
-  h.loft([[plate(0, -0.27, 0.34, 0.1, 0.05), 0.1], [plate(0, -0.27, 0.31, 0.075, 0.04), 0.26], [plate(0, -0.27, 0.25, 0.034, 0.02), 0.2]], [0, 1], 2);
-  h.mirror((m) => h.loft([[m([[0.45, 0.02], [0.45, 0.2], [0.38, 0.2], [0.38, 0.02]]), 0.08], [m([[0.44, 0.04], [0.44, 0.18], [0.395, 0.18], [0.395, 0.04]]), 0.2]], [0], 0));
-  return h.geometry();
-}
+const inset = (poly, k) => {
+  const cx = poly.reduce((a, p) => a + p[0], 0) / poly.length, cy = poly.reduce((a, p) => a + p[1], 0) / poly.length;
+  return poly.map(([x, y]) => [cx + (x - cx) * k, cy + (y - cy) * k]);
+};
 
-/** Lancer: a slim cockpit slung between two tall blade panels. */
-function lancer() {
+/** A wing: thin convex plate whose whole bevelled rim is lit. */
+const wing = (h, poly, z, rim = 0.72, thick = 0.1) => h.loft([
+  [inset(poly, 0.9), (x, y) => z(x, y) - thick * 2], [poly, z], [inset(poly, rim), (x, y) => z(x, y) + thick]], [0, 1], 0);
+
+/** Talon: two tall blade wings on thin struts, a ball cockpit between them, sky in the gaps. */
+function talon() {
   const h = new Hull();
-  h.loft([[plate(0, 0, 0.3, 0.24, 0.1), -0.8], [plate(0, 0, 0.42, 0.44, 0.12), -0.1], [plate(0, 0, 0.39, 0.42, 0.14), 0.02]], [0, 0], 0);
+  const flat = () => 0;
   h.mirror((m) => {
-    h.loft([[m(plate(0.43, 0, 0.04, 0.42, 0.03)), -0.6], [m(plate(0.43, 0, 0.07, 0.5, 0.05)), 0], [m(plate(0.425, 0, 0.05, 0.46, 0.04)), 0.16]], [0, 0], 0);
-    h.loft([[m(plate(0.435, -0.12, 0.022, 0.3, 0.01)), 0.16], [m(plate(0.435, -0.12, 0.014, 0.28, 0.008)), 0.2]], [1], 1);
+    wing(h, m([[0.5, -0.27], [0.5, 0.27], [0.41, 0.5], [0.33, 0.24], [0.33, -0.24], [0.41, -0.5]]), flat, 0.62);
+    h.loft([[m([[0.36, -0.05], [0.36, 0.05], [0.14, 0.08], [0.14, -0.08]]), -0.22], [m([[0.36, -0.025], [0.36, 0.025], [0.14, 0.05], [0.14, -0.05]]), 0.02]], [0], 0);
   });
-  h.loft([[disc(0, 0, 0.3, 8), 0], [disc(0, 0, 0.25, 8), 0.24], [disc(0, 0.02, 0.15, 8), 0.4]], [0, 0], 0);
-  eye(h, 0.03, -0.2, 0.095, 0.3, 6);
+  h.loft([[disc(0, 0, 0.1), -0.62], [disc(0, 0, 0.215), -0.16], [disc(0, 0, 0.215), 0.06], [disc(0, 0, 0.14), 0.24]], [1, 0, 0], 0);
+  eye(h, 0.02, -0.06, 0.085, 0.24);
   return h.geometry();
 }
 
-/** Hornet: four claws reaching for the corners around a sunken core. */
-function hornet() {
+/** Raptor: four blades raked forward into an X, tips reaching for the corners. */
+function raptor() {
   const h = new Hull();
-  h.loft([[plate(0, 0, 0.22, 0.22, 0.08), -1], [plate(0, 0, 0.43, 0.43, 0.2), -0.14], [plate(0, 0, 0.4, 0.4, 0.2), 0]], [0, 0], 0);
-  const claw = (m, s) => {
-    const y = (p) => (s > 0 ? p : p.map(([x, v]) => [x, -v]).reverse());
-    h.loft([
-      [m(y([[0.42, 0.16], [0.42, 0.42], [0.16, 0.42], [0.1, 0.1]])), -0.3],
-      [m(y([[0.5, 0.13], [0.5, 0.42], [0.42, 0.5], [0.13, 0.5]])), 0],
-      [m(y([[0.45, 0.17], [0.45, 0.4], [0.4, 0.45], [0.17, 0.45]])), 0.24],
-    ], [0, s < 0 ? 1 : 0], 0);
+  const rake = (x, y) => Math.min(0, (Math.max(Math.abs(x), Math.abs(y)) - 0.5) * 1.1); // tips lead, roots trail
+  h.mirror((m) => {
+    wing(h, m([[0.15, 0.03], [0.5, 0.37], [0.5, 0.5], [0.4, 0.5], [0.03, 0.17]]), rake, 0.6);
+    wing(h, m([[0.03, -0.17], [0.4, -0.5], [0.5, -0.5], [0.5, -0.37], [0.15, -0.03]]), rake, 0.6);
+  });
+  h.loft([[disc(0, 0, 0.07, 6), -0.95], [disc(0, 0, 0.15, 6, 1.35), -0.4], [disc(0, 0, 0.12, 6, 1.35), 0.05], [disc(0, 0.01, 0.05, 6, 1.3), 0.38]], [1, 0, 0], 0);
+  eye(h, 0, -0.13, 0.06, 0.12, 6);
+  return h.geometry();
+}
+
+/** Crescent: a scythe-shaped wing, thick at the crown, horns down, open notch between them. */
+function crescent() {
+  const h = new Hull();
+  const END = (150 * Math.PI) / 180, STEPS = 10; // 15 degrees each, so one rib lands exactly on the widest point
+  const rib = (side, k) => {
+    const a = END * k;
+    const ox = Math.sin(a) * 0.5 * side, oy = Math.cos(a) * 0.5 * (a > Math.PI / 2 ? 1 / 0.8660254 : 1);
+    const t = 0.6 * (1 - k ** 1.6) + 0.015;
+    const on = (f, z) => [ox * (1 - t * f), oy * (1 - t * f), z];
+    const lift = 0.16 * (1 - k * 0.8);
+    return [on(0, 0), on(0.24, lift), on(0.76, lift), on(1, 0), on(0.5, -0.45 * (1 - k * 0.7))];
   };
-  h.mirror((m) => { claw(m, 1); claw(m, -1); });
-  h.loft([[plate(0, 0.02, 0.2, 0.3, 0.1), 0], [plate(0, 0.05, 0.13, 0.2, 0.08), 0.3]], [0], 0);
-  eye(h, 0, -0.17, 0.1, 0.26, 4, 0.8);
-  // right-hand sensor bar, clear of the legend
-  h.loft([[plate(0.29, 0.02, 0.06, 0.03, 0.01), 0], [plate(0.29, 0.02, 0.045, 0.018, 0.008), 0.14]], [1], 1);
+  const mats = [1, 0, 1, 0, 0]; // lit leading and trailing edges, dark plate between
+  for (const side of [1, -1]) for (let s = 0; s < STEPS; s++) {
+    const A = rib(side, s / STEPS), B = rib(side, (s + 1) / STEPS);
+    for (let e = 0; e < 5; e++) {
+      const f = (e + 1) % 5;
+      const q = side > 0 ? [A[e], A[f], B[f], B[e]] : [A[e], B[e], B[f], A[f]];
+      h.tri(q[0], q[1], q[2], mats[e]);
+      h.tri(q[0], q[2], q[3], mats[e]);
+    }
+  }
+  // cockpit dart hangs from the crown into the notch
+  h.loft([[plate(0, 0.16, 0.06, 0.1, 0.03), -0.6], [plate(0, 0.12, 0.12, 0.23, 0.07), -0.05], [plate(0, 0.12, 0.09, 0.18, 0.05), 0.2]], [1, 0], 0);
+  eye(h, 0.01, -0.02, 0.06, 0.24, 6);
   return h.geometry();
 }
 
@@ -136,4 +157,4 @@ function carrier() {
   return h.geometry(0.5 / L);
 }
 
-export const buildHulls = () => ({ small: [brute(), lancer(), hornet()], wide: carrier() });
+export const buildHulls = () => ({ small: [talon(), raptor(), crescent()], wide: carrier() });

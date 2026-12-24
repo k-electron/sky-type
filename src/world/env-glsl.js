@@ -5,6 +5,7 @@ export const COMMON = /* glsl */ `
 precision highp float;
 uniform float uAspect, uTime, uSpeed, uHeat, uDawn;
 varying vec4 vClip;
+const vec2 SUN = vec2(0., .155);
 
 float hash1(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
 float hash2(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -29,14 +30,15 @@ vec3 haze(vec2 q) {
   // city glow over the end of the street, sitting mostly above the vanishing point
   vec2 g = q - vec2(0., .035);
   float glow = exp(-dot(g * vec2(1.5, 2.6), g * vec2(1.5, 2.6)) * 5.);
-  c += vec3(.165, .022, .150) * glow * mix(.45, 1., smoothstep(-.09, .07, q.y)) * (.85 + .55 * uHeat);
+  c += vec3(.165, .022, .150) * glow * mix(.20, 1., smoothstep(-.03, .10, q.y)) * (.85 + .55 * uHeat);
   c += vec3(.012, .016, .070) * exp(-abs(q.y - .12) * 4.5);
-  // dawn
-  float up = max(q.y, 0.);
-  vec3 d = mix(vec3(.62, .22, .10), vec3(.26, .06, .20), smoothstep(0., .5, up));
-  d = mix(d, vec3(.05, .045, .17), smoothstep(.35, 1.1, up));
-  d += vec3(.75, .32, .12) * exp(-r * r * 9.);
-  d *= mix(.34, 1., smoothstep(-.30, .08, q.y));
+  // dawn: gold at the sun, rose above it, indigo overhead and out at the sides
+  vec2 sq = q - SUN;
+  float far = length(sq * vec2(.72, 1.));
+  vec3 d = mix(vec3(.80, .27, .10), vec3(.34, .075, .20), smoothstep(.05, .55, far));
+  d = mix(d, vec3(.055, .035, .15), smoothstep(.40, 1.25, far));
+  d += vec3(.95, .42, .14) * exp(-far * far * 11.);
+  d *= mix(.12, 1., smoothstep(-.42, .10, q.y));
   return mix(c, d, uDawn * .9);
 }
 `;

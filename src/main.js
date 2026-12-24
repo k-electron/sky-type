@@ -77,6 +77,7 @@ function onEvent(type, e) {
   }
   if (type === 'done') {
     doneT = 0; resultsUp = false;
+    overlay.screen('ending'); // no panel yet: clear the text away and let the finale play
     weapons.finale();
     environment.celebrate();
     audio.finale();
@@ -111,15 +112,14 @@ function showResults() {
   const stats = Object.entries(run.perKey).map(([code, s]) => ({ code, cost: (s.timed ? s.time / s.timed : 0) + (s.duds / Math.max(1, s.hits)) * 0.6, hits: s.hits }));
   const sorted = stats.map((s) => s.cost).sort((a, b) => a - b);
   const mid = sorted[sorted.length >> 1] || 1;
+  const slow = stats.filter((s) => s.cost > mid * 1.15).sort((a, b) => b.cost - a.cost).slice(0, 4);
   const heat = Object.fromEntries(Object.keys(KEY).map((c) => [c, [0x4a5878, 0.02]])); // keys the level never used
-  for (const s of stats) {
-    const over = Math.min(1, Math.max(0, (s.cost / mid - 1) / 1.2));
-    heat[s.code] = over > 0.12 ? [0xff4030, 0.35 + 0.65 * over] : [0x22e6ff, 0.22];
-  }
+  for (const s of stats) heat[s.code] = [0x22e6ff, 0.22];
+  slow.forEach((s, i) => { heat[s.code] = [0xff4030, 1 - i * 0.15]; });
   keyboard.setHeat(heat);
   const isBest = !best || wpm > best.wpm;
   overlay.results({ wpm, accuracy: run.accuracy, bestStreak: run.bestStreak, best, isBest,
-    slow: stats.filter((s) => s.cost > mid * 1.15).sort((a, b) => b.cost - a.cost).slice(0, 4).map((s) => s.code) });
+slow: slow.map((s) => s.code) });
   if (isBest) {
     best = { wpm, accuracy: run.accuracy, kills: run.kills.map((t) => +t.toFixed(3)) };
     try { localStorage.setItem(BEST_KEY, JSON.stringify(best)); } catch { /* private mode: play on without a saved best */ }
@@ -194,7 +194,7 @@ function stepFrame(dt) {
     clock += dt;
     run.update(dt);
     boot = Math.min(1, boot + dt / 1.1);
-    if (run.phase === 'done') { doneT += dt; if (doneT > 1.8 && !resultsUp) showResults(); }
+    if (run.phase === 'done') { doneT += dt; if (doneT > 2.4 && !resultsUp) showResults(); }
     const want = run.phase === 'ready' ? 0.25 : run.phase === 'done' ? 1 : 0.4 + 0.6 * run.heat;
     speed += (want - speed) * Math.min(1, dt * 1.5);
     lean *= Math.exp(-dt * 2.2);

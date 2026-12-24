@@ -8,9 +8,10 @@ const esc = (c) => ({ '<': '&lt;', '&': '&amp;' }[c] ?? c);
 export function createOverlay(root, { level, on }) {
   const top = el(`<div class="top off">
     <div class="stat"><b id="wpm">0</b><span>words per minute</span></div>
-    <div><div class="strip"><div class="line" id="line"></div><div class="next" id="next"></div></div>
-      <div class="bar"><em id="bar"></em><u id="pace" hidden></u></div></div>
+    <div class="bar"><em id="bar"></em><u id="pace" hidden></u></div>
     <div class="stat r"><b id="streak">0</b><span>streak</span></div></div>`);
+  // Just above the vanishing point, so reading ahead and watching ships is one glance.
+  const strip = el('<div class="strip off"><div class="line" id="line"></div><div class="next" id="next"></div></div>');
   const title = el(`<section class="screen" id="title"><h1>sky-type</h1>
     <p>Each ship flies at one key. When it fills that key, press it to fire.</p>
     <button class="go" data-do="start">Press space to launch</button>
@@ -21,7 +22,7 @@ export function createOverlay(root, { level, on }) {
   const results = el(`<section class="screen" id="results"><h1 id="r-title"></h1>
     <div class="figs"><div><b id="r-wpm"></b><span>words per minute</span></div><div><b id="r-acc"></b><span>accuracy</span></div><div><b id="r-streak"></b><span>best streak</span></div></div>
     <p id="r-note"></p><button class="go" data-do="again">Press enter to fly again</button></section>`);
-  root.append(top, title, pause, results);
+  root.append(top, strip, title, pause, results);
   const $ = (id) => root.querySelector('#' + id);
   const screens = { title, pause, results };
 
@@ -56,6 +57,7 @@ export function createOverlay(root, { level, on }) {
     screen(name) {
       for (const [k, s] of Object.entries(screens)) s.classList.toggle('on', k === name);
       top.classList.toggle('off', name === 'title' || name === 'results');
+      strip.classList.toggle('off', name !== null);
     },
     resize(layout) { root.style.setProperty('--u', Math.min(layout.u, layout.width / 22) + 'px'); },
     setting(which, isOn) {

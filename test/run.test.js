@@ -87,3 +87,10 @@ test('a full level at 150 wpm loses nothing and front never passes head', () => 
   assert.equal(run.duds, 0);
   assert.equal(run.kills.length, run.seq.length);
 });
+
+test('queued shots keep up even at 15 frames a second', () => {
+  const run = begin('the quick brown fox');
+  let n = 0;
+  for (let f = 0; run.phase !== 'done' && f < 200; f++) { if (n < run.seq.length) run.press(run.seq[n++].code); run.update(1 / 15); assert.ok(run.pending <= 2); }
+  assert.equal(run.phase, 'done');
+});

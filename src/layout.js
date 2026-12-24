@@ -76,7 +76,7 @@ export function computeLayout(width, height) {
 // ---- world mapping -------------------------------------------------------
 export const FOV = 60; // vertical degrees
 export const RANGE = 12; // shoot range: distance at which a ship is exactly as big as its key
-export const SPACING = 1.95; // each ship further back is this much further away
+export const SPACING = 1.62; // each ship further back is this much further away
 
 /** World size of one CSS px at depth d. */
 export const worldPerPx = (layout, d = RANGE) => (2 * d * Math.tan((FOV * Math.PI) / 360)) / layout.height;
