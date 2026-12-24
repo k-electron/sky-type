@@ -111,7 +111,7 @@ function showResults() {
   const stats = Object.entries(run.perKey).map(([code, s]) => ({ code, cost: (s.timed ? s.time / s.timed : 0) + (s.duds / Math.max(1, s.hits)) * 0.6, hits: s.hits }));
   const sorted = stats.map((s) => s.cost).sort((a, b) => a - b);
   const mid = sorted[sorted.length >> 1] || 1;
-  const heat = {};
+  const heat = Object.fromEntries(Object.keys(KEY).map((c) => [c, [0x4a5878, 0.02]])); // keys the level never used
   for (const s of stats) {
     const over = Math.min(1, Math.max(0, (s.cost / mid - 1) / 1.2));
     heat[s.code] = over > 0.12 ? [0xff4030, 0.35 + 0.65 * over] : [0x22e6ff, 0.22];
@@ -137,6 +137,7 @@ const overlay = createOverlay(document.querySelector('#overlay'), {
   },
 });
 overlay.setting('calm', !calm);
+overlay.setting('mute', !audio.muted);
 
 addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return; // leave browser shortcuts alone
@@ -155,7 +156,8 @@ addEventListener('blur', () => setPaused(true));
 document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
 
 // ---- resolution ----
-let scale = Math.min(devicePixelRatio || 1, 1.5), slow = 0;
+const fullScale = () => Math.min(devicePixelRatio || 1, 1.5);
+let scale = fullScale();
 function resize() {
   layout = computeLayout(innerWidth, innerHeight);
   camera.aspect = layout.width / layout.height;
@@ -187,10 +189,7 @@ newRun();
 resize();
 overlay.screen('title');
 
-function frame() {
-  timer.update();
-  const raw = Math.max(timer.getDelta(), 0);
-  const dt = Math.min(raw, 0.1);
+function stepFrame(dt) {
   if (!paused) {
     clock += dt;
     run.update(dt);
@@ -220,14 +219,36 @@ function frame() {
   });
   if (!paused || document.hasFocus()) composer.render(dt);
   overlay.update(run, best && (run.phase === 'playing' || run.phase === 'done') ? best.kills.filter((t) => t <= run.time).length : null);
+}
 
-  // Drop resolution, never timing, on a machine that cannot keep up.
-  slow = raw > 0.022 ? slow + 1 : Math.max(0, slow - 0.5);
-  if (slow > 90 && scale > 0.7) { scale = Math.max(0.7, scale * 0.8); slow = 0; resize(); }
+function frame() {
+  timer.update();
+  const raw = Math.max(timer.getDelta(), 0);
+  stepFrame(Math.min(raw, 0.1));
+  if (!paused && raw < 0.25) governResolution(raw);
+}
+
+// Trade resolution for frame rate, but only where that works: a display or browser that
+// paces frames slowly by itself gets its sharpness back after one failed try.
+const pace = { sum: 0, n: 0, before: 0, settled: false };
+function governResolution(raw) {
+  pace.sum += raw;
+  if (++pace.n < 90 || pace.settled) return;
+  const mean = pace.sum / pace.n;
+  pace.sum = pace.n = 0;
+  if (pace.before && mean > pace.before * 0.92) {
+    scale = fullScale();
+    pace.settled = true;
+    resize();
+  } else if (mean > 0.021 && scale > 0.7) {
+    pace.before = mean;
+    scale = Math.max(0.7, scale * 0.8);
+    resize();
+  } else pace.before = 0;
 }
 renderer.setAnimationLoop(frame);
 
 if (import.meta.env.DEV) {
   window.render_game_to_text = () => JSON.stringify({ phase: run.phase, index: run.head, inRange: run.inRange, duds: run.duds, streak: run.streak, paused, results: resultsUp, expected: run.expected?.code ?? null });
-  window.__sky = { get run() { return run; }, get layout() { return layout; }, get scale() { return scale; }, camera, scene, renderer, fleet, weapons, seq, convoy, THREE };
+  window.__sky = { get run() { return run; }, get layout() { return layout; }, get scale() { return scale; }, camera, scene, renderer, fleet, weapons, seq, convoy, stepFrame, THREE };
 }

@@ -1,5 +1,5 @@
 import './overlay.css';
-import { KEY } from '../layout.js';
+import { KEY, FINGER_COLORS } from '../layout.js';
 
 const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
 const hex = (n) => '#' + n.toString(16).padStart(6, '0');
@@ -14,7 +14,7 @@ export function createOverlay(root, { level, on }) {
   const title = el(`<section class="screen" id="title"><h1>sky-type</h1>
     <p>Each ship flies at one key. When it fills that key, press it to fire.</p>
     <button class="go" data-do="start">Press space to launch</button>
-    <p class="small">Ship colour tells you which finger. <kbd>esc</kbd> pauses.</p></section>`);
+    <p class="small fingers">Use the finger that matches the colour: ${Object.entries(FINGER_COLORS).map(([f, c]) => `<b style="color:${hex(c)}">${f}</b>`).join(' ')}</p></section>`);
   const pause = el(`<section class="screen" id="pause"><h1>Paused</h1>
     <button class="go" data-do="resume">Press enter to resume</button>
     <div class="row"><button class="ghost" data-do="restart">Restart level</button><button class="ghost" data-do="mute">Sound: on</button><button class="ghost" data-do="calm">Shake: on</button></div></section>`);
@@ -88,7 +88,7 @@ export function createOverlay(root, { level, on }) {
       $('r-streak').textContent = bestStreak;
       const keys = slow.map((c) => `<kbd>${esc(KEY[c].label.toLowerCase()) || 'space'}</kbd>`).join(' ');
       const against = best ? (isBest ? `Up from ${Math.round(best.wpm)}. ` : `Your best is ${Math.round(best.wpm)}. `) : '';
-      $('r-note').innerHTML = `${against}The keys that cost you most time are lit below${keys ? `: ${keys}` : ''}.`;
+      $('r-note').innerHTML = `${against}${keys ? `Red keys slowed you down most: ${keys}` : 'Every key kept the same pace.'}`;
     },
   };
 }

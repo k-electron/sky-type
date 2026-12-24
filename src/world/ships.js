@@ -1,23 +1,221 @@
-// PLACEHOLDER
 import * as THREE from 'three';
+import { RANGE, SPACING } from '../layout.js';
+import { buildHulls } from './fx-hulls.js';
+
+const POOL = 12; // convoy shows 8; the rest covers same-frame turnover
+const FARTHEST = 7;
+
+const hullVert = /* glsl */ `
+attribute float aMat;
+varying vec3 vN; varying vec3 vP; varying vec3 vW; varying float vM;
+uniform vec2 uSize; uniform vec3 uTurn;
+void main() {
+  vM = aMat;
+  vP = vec3(position.xy * uSize / uSize.y, position.z);
+  // scale and shear live in the matrix, so light the ship with its own rotation only
+  vec3 n = normalize(vec3(normal.xy * uSize.y / uSize, normal.z));
+  float c = cos(uTurn.z), s = sin(uTurn.z);
+  n.xy = mat2(c, s, -s, c) * n.xy;
+  n = normalize(n + vec3(uTurn.y, -uTurn.x, 0.) * n.z);
+  vN = n;
+  vec4 w = modelMatrix * vec4(position, 1.);
+  vW = w.xyz;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+
+const hullFrag = /* glsl */ `
+uniform vec3 uHue; uniform float uFar, uFade, uDock, uTime, uSeed; uniform vec2 uSize;
+varying vec3 vN; varying vec3 vP; varying vec3 vW; varying float vM;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1)) + uSeed) * 43758.5453); }
+void main() {
+  vec3 n = normalize(vN);
+  vec3 v = normalize(-vW);
+  // cold sky above, hot street below: the canyon the ship is flying through
+  float up = n.y * .5 + .5;
+  vec3 light = mix(vec3(.55, .10, .42), vec3(.22, .42, .95), up) * (.35 + .65 * abs(n.y));
+  light += vec3(.9, .95, 1.1) * pow(max(dot(n, normalize(vec3(.35, .75, .55))), 0.), 3.) * .8;
+  // plating
+  vec2 cell = vP.xy * 7.;
+  float tone = .75 + .5 * hash(floor(cell * vec2(.7, 1.)));
+  vec2 g = abs(fract(cell * vec2(.7, 1.)) - .5);
+  float seam = smoothstep(.44, .5, max(g.x, g.y)) * (1. - uFar);
+  vec3 hull = vec3(.055, .060, .095) * tone * light * (1. - .6 * seam);
+  float rim = pow(max(0., 1. - abs(dot(n, v))), 2.5); // MSAA extrapolates varyings: never pow() a negative
+  hull += uHue * rim * .3;
+  // the middle distance is seen through dark key glass, so lift it
+  hull *= 2.6 - .8 * uDock;
+  // a few pixels wide, the ship must still say which finger it wants
+  hull += uHue * uFar * .55;
+
+  float pulse = .5 + .5 * sin(uTime * 9.);
+  float sweep = exp(-pow((fract(uTime * .9 + uSeed) * 2.4 - 1.2 - (vP.x + vP.y) * uSize.y / uSize.x) * 6., 2.));
+  float power = mix(1.35 - .35 * uFar, .72 + .22 * pulse, uDock);
+  // docked, light gathers low and right so the legend in the upper left stays readable
+  float quiet = mix(1., .12 + .88 * smoothstep(-.55, .35, vP.x * uSize.y / uSize.x - vP.y), uDock);
+  vec3 trim = uHue * power * quiet + vec3(1.) * sweep * uDock * .35;
+  vec3 hot = mix(uHue, vec3(1.), .3 + .3 * uDock * pulse) * mix(1.15, 1.2, uDock);
+  // cabin lights: small square ports along the decks
+  vec2 port = vP.xy * vec2(17., 22.);
+  vec2 inPort = abs(fract(port) - .5);
+  float on = step(.5, hash(floor(port) + 3.)) * step(max(inPort.x, inPort.y), .28);
+  vec3 win = hull + mix(uHue, vec3(1., .85, .6), .4) * max(on, uFar * .5) * .8;
+
+  vec3 col = vM < .5 ? hull : vM < 1.5 ? trim : vM < 2.5 ? hot : win;
+  gl_FragColor = vec4(col, uFade);
+}`;
+
+// Ribbons lie along the line of travel, edge-on to the radius, so in perspective they
+// are straight lines into the vanishing point. x,y,near,far describe the lane.
+const laneVert = /* glsl */ `
+uniform vec2 uAt; uniform float uNear, uLong, uWide;
+varying float vD; varying float vS;
+void main() {
+  float d = uNear * pow(uLong, uv.y);
+  vec2 side = normalize(vec2(-uAt.y, uAt.x));
+  vS = uv.x * 2. - 1.;
+  vD = d;
+  gl_Position = projectionMatrix * vec4(uAt + side * vS * uWide, -d, 1.);
+}`;
+const laneFrag = /* glsl */ `
+uniform vec3 uHue; uniform float uPower, uTime, uNear, uLong, uTrail;
+varying float vD; varying float vS;
+void main() {
+  float k = clamp(log(max(vD, uNear) / uNear) / log(uLong), 0., 1.);
+  float across = max(0., 1. - vS * vS);
+  float run = .55 + .45 * smoothstep(.35, .65, abs(fract(log(vD) * 3. + uTime * 1.6) - .5) * 2.);
+  float a = uTrail > .5 ? across * across * pow(1. - k, 2.2) : across * run * (1. - k * .75);
+  gl_FragColor = vec4(uHue * a * uPower, 1.);
+}`;
+
 export function createFleet({ scene }) {
-  const live = new Map();
-  const geo = new THREE.PlaneGeometry(1, 1);
+  const hulls = buildHulls();
+  const root = new THREE.Group();
+  root.name = 'fleet';
+  scene.add(root);
+
+  const hullMat = new THREE.ShaderMaterial({ vertexShader: hullVert, fragmentShader: hullFrag, transparent: true, side: THREE.DoubleSide,
+    uniforms: { uHue: { value: null }, uFar: { value: 0 }, uFade: { value: 1 }, uDock: { value: 0 }, uTime: { value: 0 }, uSeed: { value: 0 }, uSize: { value: null }, uTurn: { value: null } } });
+  const laneMat = new THREE.ShaderMaterial({ vertexShader: laneVert, fragmentShader: laneFrag, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    uniforms: { uHue: { value: null }, uAt: { value: null }, uNear: { value: RANGE }, uLong: { value: 40 }, uWide: { value: 0.05 }, uPower: { value: 0 }, uTime: { value: 0 }, uTrail: { value: 0 } } });
+
+  // enough rows that depth stays geometric along the ribbon
+  const laneGeo = new THREE.PlaneGeometry(1, 1, 1, 24);
+  function ribbon(order) {
+    const mat = laneMat.clone();
+    mat.uniforms.uHue.value = new THREE.Color();
+    mat.uniforms.uAt.value = new THREE.Vector2();
+    const mesh = new THREE.Mesh(laneGeo, mat);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = order;
+    mesh.visible = false;
+    root.add(mesh);
+    return mesh;
+  }
+
+  const slots = Array.from({ length: POOL }, () => {
+    const mat = hullMat.clone();
+    mat.uniforms.uHue.value = new THREE.Color();
+    mat.uniforms.uSize.value = new THREE.Vector2(1, 1);
+    mat.uniforms.uTurn.value = new THREE.Vector3();
+    const mesh = new THREE.Mesh(hulls.small[0], mat);
+    mesh.matrixAutoUpdate = false;
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 12;
+    mesh.visible = false;
+    root.add(mesh);
+    return { i: -1, mesh, u: mat.uniforms, trail: ribbon(11), seen: false, dock: 0 };
+  });
+  const lanes = [ribbon(10), ribbon(10)];
+
+  const S = new THREE.Matrix4(), R = new THREE.Matrix4(), M = new THREE.Matrix4(), E = new THREE.Euler();
+  const slotOf = (i) => { for (const s of slots) if (s.i === i) return s; return null; };
+
+  function claim(ship) {
+    const s = slotOf(-1);
+    if (!s) return null;
+    s.i = ship.i;
+    s.dock = 0;
+    s.mesh.geometry = ship.w > ship.h * 3 ? hulls.wide : hulls.small[(ship.i * 7 + ship.code.charCodeAt(ship.code.length - 1)) % 3];
+    // lime is three times as bright as pink at the same value; even them out so bloom treats them alike
+    const hue = s.u.uHue.value.setHex(ship.color);
+    hue.multiplyScalar(THREE.MathUtils.clamp((0.4 / (0.2126 * hue.r + 0.7152 * hue.g + 0.0722 * hue.b)) ** 0.7, 0.55, 1.3));
+    s.trail.material.uniforms.uHue.value.setHex(ship.color);
+    s.u.uSeed.value = (ship.i * 0.618) % 1;
+    return s;
+  }
+
+  function place(s, ship, dt, t, calm) {
+    const { x, y, w, h, depth, ahead, i } = ship;
+    // 0 at the key, 1 in open flight. Every wobble is scaled by it, so a docked ship is exact.
+    const free = THREE.MathUtils.smoothstep(ahead, 0, 0.8);
+    const sway = free * (calm ? 0.4 : 1);
+    const roll = Math.sin(t * 1.7 + i * 2.4) * 0.3 * sway;
+    const pitch = Math.sin(t * 1.3 + i * 1.1) * 0.12 * sway - 0.16 * free;
+    const yaw = Math.cos(t * 1.1 + i * 1.9) * 0.16 * sway - Math.sign(x) * 0.12 * free;
+    R.makeRotationFromEuler(E.set(pitch, yaw, w > h * 3 ? roll * 0.3 : roll));
+    S.makeScale(w, h, h);
+    M.multiplyMatrices(R, S);
+    // Lean the hull's length onto the sight line: at the key you look straight down its nose.
+    const e = M.elements;
+    const kx = (x / depth) * (1 - free), ky = (y / depth) * (1 - free);
+    for (let c = 0; c < 12; c += 4) { e[c] -= e[c + 2] * kx; e[c + 1] -= e[c + 2] * ky; }
+    e[12] = x; e[13] = y; e[14] = -depth;
+    s.mesh.matrix.copy(M);
+    s.mesh.matrixWorldNeedsUpdate = true;
+
+    s.dock = ship.inRange ? Math.min(1, s.dock + dt / 0.08) : 0;
+    s.u.uSize.value.set(w, h);
+    s.u.uTurn.value.set(pitch, yaw, roll);
+    s.u.uTime.value = calm ? t * 0.35 : t;
+    s.u.uDock.value = s.dock;
+    s.u.uFar.value = THREE.MathUtils.smoothstep(ahead, 0, 2.4);
+    const fade = 1 - THREE.MathUtils.smoothstep(ahead, FARTHEST - 0.9, FARTHEST);
+    s.u.uFade.value = fade;
+    s.mesh.visible = true;
+
+    const tr = s.trail.material.uniforms;
+    tr.uTrail.value = 1;
+    tr.uAt.value.set(x, y);
+    tr.uNear.value = depth + h * 0.9;
+    tr.uLong.value = 1.55;
+    tr.uWide.value = Math.min(w, h * 1.6) * 0.17;
+    tr.uPower.value = 0.55 * fade * free;
+    s.trail.visible = tr.uPower.value > 0.01;
+  }
+
+  function lane(mesh, ship, power, t) {
+    mesh.visible = !!ship && power > 0.01;
+    if (!mesh.visible) return;
+    const u = mesh.material.uniforms;
+    u.uHue.value.setHex(ship.color);
+    u.uAt.value.set(ship.x, ship.y);
+    u.uNear.value = RANGE;
+    u.uLong.value = SPACING ** 5.5;
+    u.uWide.value = 0.035;
+    u.uPower.value = power;
+    u.uTime.value = t;
+  }
+
   return {
-    update(dt, t, ships) {
-      const seen = new Set();
-      for (const s of ships) {
-        seen.add(s.i);
-        let m = live.get(s.i);
-        if (!m) { m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: s.color })); scene.add(m); live.set(s.i, m); }
-        m.position.set(s.x, s.y, -s.depth); m.scale.set(s.w, s.h, 1); m.updateMatrixWorld();
+    update(dt, t, ships, s) {
+      for (const slot of slots) slot.seen = false;
+      for (const ship of ships) { const slot = slotOf(ship.i); if (slot) slot.seen = true; }
+      for (const slot of slots) if (!slot.seen && slot.i !== -1) { slot.i = -1; slot.mesh.visible = slot.trail.visible = false; }
+      for (const ship of ships) {
+        const slot = slotOf(ship.i) ?? claim(ship);
+        if (slot) place(slot, ship, dt, t, s?.calm);
       }
-      for (const [i, m] of live) if (!seen.has(i)) { scene.remove(m); live.delete(i); }
+      const near = ships[0], next = ships[1];
+      lane(lanes[0], near, near ? 0.5 * Math.max(0, 1 - Math.max(0, near.ahead - 1) / 3) : 0, t);
+      lane(lanes[1], next, next ? 0.17 * Math.max(0, 1 - Math.max(0, next.ahead - 1) / 3) : 0, t);
     },
-    resize() {},
+    resize() {}, // sizes arrive with every ship, every frame
     vertices(i) {
-      const m = live.get(i); if (!m) return [];
-      return [[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]].map(([x, y]) => new THREE.Vector3(x, y, 0).applyMatrix4(m.matrixWorld));
+      const s = slotOf(i);
+      if (!s) return [];
+      s.mesh.updateMatrixWorld(true);
+      const p = s.mesh.geometry.attributes.position;
+      return Array.from({ length: p.count }, (_, k) => new THREE.Vector3().fromBufferAttribute(p, k).applyMatrix4(s.mesh.matrixWorld));
     },
   };
 }

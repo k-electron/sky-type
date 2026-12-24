@@ -37,6 +37,7 @@ html, body { height: 100%; overflow: hidden; background: var(--void); color: var
 h1 { font-size: calc(var(--u) * 1.9); line-height: .95; font-weight: 700; letter-spacing: -.02em; text-shadow: 0 0 34px #ff3b8d99, .035em 0 0 #22e6ff80, -.035em 0 0 #ff3b8d80; }
 .screen p { font-size: max(15px, calc(var(--u) * .36)); line-height: 1.4; color: #cfdcf3; max-width: 34em; text-wrap: balance; }
 .screen p.small { font-size: max(13px, calc(var(--u) * .28)); color: var(--dim); }
+.fingers b { font-weight: 600; margin-left: .45em; }
 .go { font: 600 max(16px, calc(var(--u) * .38)) var(--display); color: #05030f; background: var(--cyan); border: 0; border-radius: 5px;
   padding: .5em 1.1em; cursor: pointer; pointer-events: auto; box-shadow: 0 0 26px #22e6ff70; }
 .go:hover { background: #8ff4ff; }
