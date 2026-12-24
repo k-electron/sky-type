@@ -139,7 +139,7 @@ export async function createKeyboardHud({ canvas }) {
       } else if (k.shifted) {
         const digit = k.row === 0;
         glyph(k.shifted, r.left + u * 0.16, r.top + u * 0.25, u * 0.25, 'left', 500);
-        glyph(k.label, r.left + u * 0.16, r.top + u * (digit ? 0.66 : 0.64), u * (digit ? 0.36 : 0.52), 'left', digit ? 600 : 700);
+        glyph(k.label, r.left + u * 0.16, r.top + u * (digit ? 0.66 : 0.64), u * (digit ? 0.36 : 0.46), 'left', digit ? 600 : 700);
       } else if (k.label) {
         glyph(k.label, r.left + u * 0.16, r.top + u * 0.34, u * 0.42, 'left');
       }
