@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHands, createPose, fingerFor, restTip } from '../src/hud/hands.js';
+import { createHands, createPose, fingerFor, keyTip, restTip } from '../src/hud/hands.js';
 import { FINGERS, girth, solveHand } from '../src/hud/hand-rig.js';
 import { KEYS, KEY, BOARD_W, computeLayout, keyInWorld, worldPerPx, RANGE } from '../src/layout.js';
 import { LEVEL, buildSequence } from '../src/level.js';
@@ -194,7 +194,7 @@ test('hand rig: every reach ends on its key with the joints in order and none fo
   for (const s of new Set(buildSequence(LEVEL.lines).map((x) => x.code))) {
     const key = KEY[s], hand = key.hand === 'B' ? 'L' : key.hand;
     if (key.finger === 'thumb') continue;
-    const tip = [key.x + 0.57, key.y + 0.66], i = FINGERS.indexOf(key.finger);
+    const tip = keyTip(hand, key.finger, s), i = FINGERS.indexOf(key.finger);
     const { joints, axis } = reach(hand, key.finger, tip).fingers[i];
     assert.deepEqual(joints[3].map((v) => +v.toFixed(6)), tip.map((v) => +v.toFixed(6)), s);
     const along = joints.map((p) => (p[0] - joints[0][0]) * axis[0] + (p[1] - joints[0][1]) * axis[1]);
@@ -240,7 +240,7 @@ test('hand rig: fingers curl clockwise on the left hand and counter-clockwise on
   for (const code of new Set(buildSequence(LEVEL.lines).map((x) => x.code))) {
     const key = KEY[code];
     if (key.finger === 'thumb') continue;
-    const t = turned(reach(key.hand, key.finger, [key.x + 0.57, key.y + 0.66]).fingers[FINGERS.indexOf(key.finger)].joints) * (key.hand === 'L' ? 1 : -1);
+    const t = turned(reach(key.hand, key.finger, keyTip(key.hand, key.finger, code)).fingers[FINGERS.indexOf(key.finger)].joints) * (key.hand === 'L' ? 1 : -1);
     assert.ok(t > 0 && t < 30, `${code} turns ${t}`); // more than this looks broken, not bent
   }
 });

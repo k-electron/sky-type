@@ -12,8 +12,9 @@ const HOME = {
 };
 const THUMB_REST = [6.04, 4.42];
 const PAD = [0.07, 0.16]; // fingertips land a little off the middle of the cap, clear of the letter
+const LOW_PAD = -0.17; // the bottom row is set to the right, so there they land further left, clear of the next finger
 
-const cap = (code) => { const k = KEY[code]; return [k.x + k.w / 2 + PAD[0], k.y + 0.5 + PAD[1]]; };
+const cap = (code) => { const k = KEY[code]; return [k.x + k.w / 2 + (k.y === KEY.KeyZ.y ? LOW_PAD : PAD[0]), k.y + 0.5 + PAD[1]]; };
 const flip = ([x, y]) => [2 * MID - x, y];
 
 /** Where a finger rests. */
@@ -85,7 +86,7 @@ const vec3 uWeb = vec3(.04, .28, .26);
 float limb(vec2 p, vec2 a, vec2 b, float ra, float rb, float waist, out float t, out float axis) {
   vec2 ab = b - a; t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-4), 0., 1.);
   axis = length(p - a - ab * t);
-  return axis - mix(ra, rb, t * t * (3. - 2. * t)) + waist * 4. * t * (1. - t);
+  return axis - mix(ra, rb, t * t * (3. - 2. * t)) + waist * 16. * t * t * (1. - t) * (1. - t);
 }
 float smin(float a, float b, float k) { float h = max(k - abs(a - b), 0.) / k; return min(a, b) - h * h * k * .25; }
 // skin stretched over four corners, as a rounded patch; the corners may run either way round
@@ -144,7 +145,11 @@ void main() {
     float hold = palm;
     for (int j = max(i - 1, 0); j < min(i + 1, 3); j++) {
       vec2 k = uJoint[j * 4], n = uJoint[j * 4 + 4];
-      hold = min(hold, patchOf(vP, k, mix(k, uJoint[j * 4 + 1], uWeb.z), mix(n, uJoint[j * 4 + 5], uWeb.z), n, .10));
+      vec2 kUp = uJoint[j * 4 + 1] - k, nUp = uJoint[j * 4 + 5] - n;
+      // a finger that reaches forward does not drag the web up with it: its corner slides down the bone
+      float deep = max(k.y + kUp.y * uWeb.z, n.y + nUp.y * uWeb.z) - .10;
+      kUp = k + kUp * clamp((deep - k.y) / min(kUp.y, -.1), .02, uWeb.z); nUp = n + nUp * clamp((deep - n.y) / min(nUp.y, -.1), .02, uWeb.z);
+      hold = min(hold, patchOf(vP, k, kUp, nUp, n, .05));
       hold = min(hold, patchOf(vP, k, n, uWrist + (n - uJoint[4]) * .6, uWrist + (k - uJoint[4]) * .6, .10));
       // two fingers pressed together share one line, down to the web
       if (j == i) touch = max(touch, stroke(seam[j]) * (1. - smoothstep(0., 1.5 / uU, max(f[j], f[j + 1]))) * smoothstep(.12, .50, dot(vP - k, uJoint[j * 4 + 1] - k) / dot(uJoint[j * 4 + 1] - k, uJoint[j * 4 + 1] - k)));
@@ -226,7 +231,7 @@ export function createHands() {
         // and shifts over with the hand when it reaches inwards.
         const side = s.hand === 'L' ? 1 : -1, index = s.fingers[3].tip, rest = s.rests[3];
         const across = Math.max(0, (index[0] - rest[0]) * side);
-        const aim = Math.max(0, index[1] - rest[1]) * (0.35 + 1.2 * Math.min(1, across / 1.5) ** 2);
+        const aim = Math.max(0, index[1] - rest[1]) * (0.25 + 1.2 * Math.min(1, across / 1.5) ** 2);
         const tuck = (s.tuck += (aim - s.tuck) * (1 - Math.exp(-dt / 0.08))); // unhurried, so it never shoots back up
         // It also gives way to the other hand's index, which comes right over to it for B.
         const [ox, oy] = sides[1 - n].fingers[3].tip, over = Math.min(1, Math.max(0, oy - rest[1]));
@@ -235,6 +240,14 @@ export function createHands() {
           const dip = 0.10 * Math.sin(Math.PI * f.tap); // the small pull of a key press
           return f.finger === 'thumb' ? [f.tip[0] + side * (0.06 * Math.min(1, across) - 0.40 * yields - dip * 0.6), f.tip[1] + tuck + yields + dip * 0.6] : [f.tip[0], f.tip[1] + dip];
         });
+        // a finger coming down to the bottom row comes down to the right too, so the one beside it moves over
+        const next = side; // which way the finger to the right lies in FINGERS order
+        for (let i = 0; i < 4; i++) {
+          const [x, y] = s.fingers[i].tip, home = s.rests[i];
+          const push = Math.min(1, Math.max(0, y - home[1])) * Math.min(1, Math.max(0, (x - home[0]) / 0.25));
+          if (i + next >= 0 && i + next < 4) tips[i + next][0] += 0.16 * push;
+          if (i + 2 * next >= 0 && i + 2 * next < 4) tips[i + 2 * next][0] += 0.06 * push;
+        }
         const { fingers, wrist } = solveHand(s.hand, tips, s.rests);
         const box = [99, 99, -99];
         fingers.forEach(({ joints, last }, i) => {
