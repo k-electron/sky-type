@@ -358,11 +358,14 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       api.lastNote = midi;
     },
 
-    dud() {
+    dud({ pan = 0 } = {}) {
       if (!ctx) return;
       const t = ctx.currentTime;
       // Sags away from the key instead of landing on a note, with the top cut off.
-      const amp = gain(0, g.sfx);
+      const place = ctx.createStereoPanner(); // from the gun that fired
+      place.pan.value = pan;
+      place.connect(g.sfx);
+      const amp = gain(0, place);
       param(amp.gain, [[0, t], [0.15, t + 0.006, 'lin'], [0.1, t + 0.09, 'lin'], [0.0005, t + 0.3, 'exp']]);
       const tone = filter('lowpass', 620, 2, amp);
       param(tone.frequency, [[680, t], [150, t + 0.26, 'exp']]);
@@ -371,7 +374,7 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       const chop = gain(0.6, amp); // stutter: the cannon choking
       const lfo = osc('square', 31, chop.gain);
       const fizz = filter('bandpass', 480, 1.2, chop);
-      play([a, b, lfo, noise(fizz)], [amp, tone, chop, fizz], t, t + 0.31);
+      play([a, b, lfo, noise(fizz)], [place, amp, tone, chop, fizz], t, t + 0.31);
       session?.bus.gain.setTargetAtTime(0.72, t, 0.03);
       session?.bus.gain.setTargetAtTime(1, t + 0.18, 0.25);
     },

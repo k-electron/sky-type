@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHands, createPose, fingerFor, keyTip, restTip } from '../src/hud/hands.js';
+import { createHands, createPose, fingerFor, handFor, keyTip, restTip } from '../src/hud/hands.js';
 import { FINGERS, girth, solveHand } from '../src/hud/hand-rig.js';
 import { KEYS, KEY, BOARD_W, computeLayout, keyInWorld, worldPerPx, RANGE } from '../src/layout.js';
 import { LEVEL, buildSequence } from '../src/level.js';
@@ -174,6 +174,18 @@ test('hands: home row at rest, and the right fingertip is on the key when its sh
 test('hands: a space goes to the thumb of the hand that did not just type', () => {
   const seq = buildSequence(['a j k']);
   assert.deepEqual([1, 3].map((i) => fingerFor(seq, i)), [{ hand: 'R', finger: 'thumb' }, { hand: 'L', finger: 'thumb' }]);
+});
+
+test('guns: the shot comes from the hand that presses the key, whatever key was wanted', () => {
+  const seq = buildSequence(LEVEL.lines), left = 'QWERTASDFGZXCVB', right = 'YUIOPHJKLNM';
+  for (let i = 0; i < seq.length; i++) {
+    for (const c of left) assert.equal(handFor(seq, i, `Key${c}`), 'L');
+    for (const c of right) assert.equal(handFor(seq, i, `Key${c}`), 'R');
+    if (seq[i].code === 'Space') assert.equal(handFor(seq, i, 'Space'), fingerFor(seq, i).hand); // the thumb on screen
+  }
+  for (const k of KEYS) if (k.fires) assert.match(handFor(seq, 0, k.code), /^[LR]$/, k.code);
+  const s = buildSequence(['a j k']);
+  assert.deepEqual([1, 2, 3, 4].map((i) => handFor(s, i, 'Space')), ['R', 'R', 'L', 'L']); // pressed again by mistake: same thumb
 });
 
 test('hands: a ship that has already crept closer does not make the finger jump', () => {

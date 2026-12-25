@@ -8,7 +8,7 @@ import { mkdir } from 'node:fs/promises';
 const url = process.env.URL ?? 'http://127.0.0.1:5173';
 const [, , out, part] = process.argv;
 const SIZES = { '1024x600': [1024, 600, 1], '1280x720': [1280, 720, 2], '1920x1080': [1920, 1080, 1] };
-const PARTS = [...Object.keys(SIZES), 'rules', 'finish'];
+const PARTS = [...Object.keys(SIZES), 'rules', 'guns', 'finish'];
 if (!part) {
   const codes = await Promise.all(PARTS.map((name) => new Promise((done) => {
     let text = '';
@@ -158,6 +158,40 @@ if (part === 'rules') {
   await p.keyboard.press('Enter');
   await until(p, { inRange: true });
   ok('resume carries on', (await state(p)).index === 2);
+  ok('no browser errors', !p.errors.length, p.errors.slice(0, 3).join(' | '));
+}
+
+// Reads the beams really drawn: every shot, right or wrong, leaves one gun, on the side of the hand that presses that key.
+if (part === 'guns') {
+  const p = await open({ width: 1280, height: 720 });
+  await p.evaluate(() => {
+    const { weapons, scene } = window.__sky;
+    let a;
+    scene.traverse((o) => { if (o.geometry?.attributes.aB) a = o.geometry.attributes; });
+    window.__guns = [];
+    for (const kind of ['hit', 'dud']) {
+      const fire = weapons[kind];
+      weapons[kind] = (o) => {
+        const was = Array.from(a.aLife.array);
+        fire(o);
+        const fresh = Array.from({ length: a.aA.count }, (_, i) => i).filter((i) => a.aLife.array[i * 4 + 3] !== was[i * 4 + 3] && Math.abs(a.aA.getZ(i) + 5) < 0.01);
+        window.__guns.push(kind + fresh.map((i) => (a.aA.getX(i) < 0 ? 'L' : 'R')).join(''));
+      };
+    }
+  });
+  const side = (code) => ('QWERTASDFGZXCVB'.includes(code.at(-1)) ? 'L' : 'R');
+  await p.keyboard.press('Space');
+  await until(p, { index: 0, inRange: true });
+  const codes = await codesOf(p), want = [];
+  for (const c of ['KeyE', 'KeyU', 'KeyB', 'KeyY', 'KeyQ', 'KeyP']) { await p.keyboard.press(c); want.push(`dud${side(c)}`); } // W is wanted
+  let before = 'L';
+  for (const c of codes) { // a space comes from the hand that did not just type
+    if (c === 'Space') want.push(`hit${before === 'L' ? 'R' : 'L'}`); else { before = side(c); want.push(`hit${before}`); }
+  }
+  await burst(p, codes, 0, codes.length, 80);
+  await until(p, { phase: 'done' });
+  const got = await p.evaluate(() => window.__guns), bad = want.map((w, i) => (w === got[i] ? '' : `${i}: ${got[i]} not ${w}`)).filter(Boolean);
+  ok('every shot leaves the gun of the hand that pressed', got.length === want.length && !bad.length, `${got.length} shots ${bad.slice(0, 4).join(', ')}`);
   ok('no browser errors', !p.errors.length, p.errors.slice(0, 3).join(' | '));
 }
 

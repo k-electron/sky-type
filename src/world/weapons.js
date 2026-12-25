@@ -23,7 +23,7 @@ vec4 line(vec3 a, vec3 b, float along, float side, float wa, float wb) {
 
 const beamVert = /* glsl */ `
 attribute vec3 aA, aB; attribute vec4 aHue; attribute vec4 aLife; // hue.a kind, life: born, length, width, seed
-uniform float uNow; varying vec2 vUv; varying vec4 vHue; varying float vAge; varying float vSeed;
+uniform float uNow; uniform vec4 uShip; varying vec2 vUv; varying vec4 vHue; varying float vAge; varying float vSeed; varying vec3 vClip; varying vec4 vShip;
 ${LINE}
 void main() {
   vAge = (uNow - aLife.x) / aLife.y; vHue = aHue; vSeed = aLife.w;
@@ -32,9 +32,11 @@ void main() {
   float swell = aHue.a < .5 ? 1. - .5 * vAge * vAge : 1.;
   float tip = aHue.a > .5 && aB.z < -20. ? 4. : 1.; // the stray half still reads in the distance
   gl_Position = line(aA, aB, vUv.y, vUv.x, aLife.z * .34 * swell, aLife.z * swell * tip);
-}`;
+  vec4 lo = projectionMatrix * vec4(uShip.xy - uShip.zw, RANGE, 1.), hi = projectionMatrix * vec4(uShip.xy + uShip.zw, RANGE, 1.);
+  vClip = gl_Position.xyw; vShip = vec4(lo.xy / lo.w, hi.xy / hi.w);
+}`.replaceAll('RANGE', (-RANGE).toFixed(1));
 const beamFrag = /* glsl */ `
-uniform float uNow; varying vec2 vUv; varying vec4 vHue; varying float vAge; varying float vSeed;
+uniform float uNow; varying vec2 vUv; varying vec4 vHue; varying float vAge; varying float vSeed; varying vec3 vClip; varying vec4 vShip;
 float hash(float n) { return fract(sin(n * 127.1 + vSeed * 311.7) * 43758.5453); }
 float fall(float a, float b, float x) { return 1. - smoothstep(a, b, x); } // 1 to 0; smoothstep itself needs a < b
 void main() {
@@ -52,6 +54,9 @@ void main() {
     float there = step(y, vAge * 6.) * step((vAge - .35) * 1.55, y + .3 * (hash(cell) - .5));
     float flick = .7 + .3 * step(.4, hash(cell + floor(vAge * 14.) * 3.));
     col = (vec3(2.6, .10, .12) * exp(-bent * bent * 11.) + vec3(.9, .34, .26) * fall(.04, .2, bent)) * fall(.8, 1., x) * there * flick * (1. - .5 * vAge);
+    // it passes behind the ship still waiting, so a miss never looks like a hit
+    vec2 p = vClip.xy / vClip.z, size = vShip.zw - vShip.xy, in2 = min(p - vShip.xy, vShip.zw - p) / size;
+    col *= 1. - smoothstep(-.06, .04, min(in2.x, in2.y));
   }
   gl_FragColor = vec4(col, 1.);
 }`;
@@ -186,6 +191,7 @@ class Pool {
 export function createWeapons({ scene, layout: first }) {
   let layout = first, now = 0, calm = false;
   const uNow = { value: 0 };
+  const uShip = { value: new THREE.Vector4(0, -99, 1, 1) }; // the ship a stray shot must pass behind: centre, half size
   const mat = (vertexShader, fragmentShader, extra) => new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms: { uNow }, transparent: true,
     depthWrite: false, depthTest: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, ...extra });
   const quad = new THREE.PlaneGeometry(1, 1);
@@ -195,7 +201,7 @@ export function createWeapons({ scene, layout: first }) {
     mat(shardVert, shardFrag, { blending: THREE.NormalBlending, depthTest: true, depthWrite: true }), 14);
   const bursts = new Pool(scene, quad, BURSTS, { aA: 3, aSize: 4, aHue: 4, aLife: 2 }, mat(burstVert, burstFrag), 15);
   const sparks = new Pool(scene, quad, SPARKS, { aA: 3, aV: 3, aHue: 4, aLife: 4 }, mat(sparkVert, sparkFrag), 16);
-  const beams = new Pool(scene, quad, BEAMS, { aA: 3, aB: 3, aHue: 4, aLife: 4 }, mat(beamVert, beamFrag), 17);
+  const beams = new Pool(scene, quad, BEAMS, { aA: 3, aB: 3, aHue: 4, aLife: 4 }, mat(beamVert, beamFrag, { uniforms: { uNow, uShip } }), 17);
 
   const c = new THREE.Color();
   const DEAD = new THREE.Color(0.75, 0.13, 0.11);
@@ -257,15 +263,11 @@ export function createWeapons({ scene, layout: first }) {
   }
 
   return {
-    hit({ x, y, w, h, color, hand, both, heat = 0, endsWord }) {
+    hit({ x, y, w, h, color, hand, heat = 0, endsWord }) {
       const z = -RANGE;
       c.setHex(color);
       const wide = h * (0.34 + 0.12 * heat) * (endsWord ? 1.25 : 1);
-      if (both) {
-        // the carrier is taken from both sides at once
-        beam(muzzle(layout, 'L'), x - w * 0.3, y, z, c, 0, wide, 0.12);
-        beam(muzzle(layout, 'R'), x + w * 0.3, y, z, c, 0, wide, 0.12);
-      } else beam(muzzle(layout, hand), x, y, z, c, 0, wide, 0.11);
+      beam(muzzle(layout, hand), x, y, z, c, 0, wide, 0.11);
 
       const ease = calm ? 0.55 : 1;
       const life = 0.34;
@@ -284,7 +286,9 @@ export function createWeapons({ scene, layout: first }) {
       }
     },
 
-    dud({ x, y, h, hand }) {
+    /** ship: where the ship in shoot range is, as from keyInWorld, or null while none is. */
+    dud({ x, y, h, hand, ship }) {
+      ship ? uShip.value.set(ship.x, ship.y, ship.w / 2, ship.h / 2) : uShip.value.set(0, -99, 1, 1);
       // Two pieces: gun to the empty key, then on down that key's own lane, dying as it goes.
       const z = -RANGE;
       beam(muzzle(layout, hand), x, y, z, DEAD, 1, h * 0.34, 0.34);

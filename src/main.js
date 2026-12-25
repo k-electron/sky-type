@@ -12,7 +12,7 @@ import { computeLayout, keyInWorld, depthAt, FOV, KEY } from './layout.js';
 import { LEVEL, buildSequence } from './level.js';
 import { Run } from './run.js';
 import { createKeyboardHud } from './hud/keyboard.js';
-import { fingerFor } from './hud/hands.js';
+import { fingerFor, handFor } from './hud/hands.js';
 import { createOverlay } from './hud/overlay.js';
 import { createEnvironment } from './world/environment.js';
 import { createCockpit } from './world/cockpit.js';
@@ -59,25 +59,23 @@ function onEvent(type, e) {
   if (type === 'kill') {
     const key = KEY[e.code];
     const p = keyInWorld(layout, e.code);
-    const hand = key.hand === 'B' ? (e.i % 2 ? 'L' : 'R') : key.hand;
+    const hand = handFor(seq, e.i, e.code);
     const endsWord = e.code === 'Space';
-    weapons.hit({ ...p, color: key.color, hand, both: key.hand === 'B', heat: run.heat, endsWord });
+    weapons.hit({ ...p, color: key.color, hand, heat: run.heat, endsWord });
     environment.hit(key.color, run.heat);
     cockpit.recoil(hand);
-    if (key.hand === 'B') cockpit.recoil(hand === 'L' ? 'R' : 'L');
     keyboard.press(e.code);
     audio.hit({ heat: run.heat, streak: e.streak, pan: (p.x / 8), endsWord, char: e.char, index: e.i, last: e.last });
     shake = Math.min(1, shake + (endsWord ? 0.3 : 0.14));
     lean += (key.hand === 'L' ? -1 : key.hand === 'R' ? 1 : 0) * 0.25;
   }
   if (type === 'dud') {
-    // Fire from the side that keeps the beam clear of the waiting ship, so a miss never crosses it.
     const p = keyInWorld(layout, e.code);
-    const hand = p.x < keyInWorld(layout, e.expected.code).x ? 'L' : 'R';
-    weapons.dud({ ...p, hand });
+    const hand = handFor(seq, e.expected.i, e.code); // the side that key belongs to, whatever was expected
+    weapons.dud({ ...p, hand, ship: run.inRange ? keyInWorld(layout, e.expected.code) : null });
     cockpit.recoil(hand);
     keyboard.wrong(e.code);
-    audio.dud();
+    audio.dud({ pan: hand === 'L' ? -0.6 : 0.6 });
   }
   if (type === 'done') {
     doneT = 0; resultsUp = false;

@@ -31,6 +31,12 @@ export function fingerFor(seq, i) {
   return { hand: before === 'L' ? 'R' : 'L', finger: 'thumb' };
 }
 
+/** The hand that presses `code` while ship i is waited for, right key or wrong: the gun on that side fires. */
+export function handFor(seq, i, code) {
+  if (KEY[code].hand !== 'B') return KEY[code].hand;
+  return fingerFor(seq, i > 0 && seq[i - 1].code === 'Space' ? i - 1 : i).hand; // a second space comes from the same thumb
+}
+
 /** Where that finger's tip must be. A thumb stays on its own side of the space bar. */
 export const keyTip = (hand, finger, code) => (finger === 'thumb' ? restTip(hand, finger) : cap(code));
 
