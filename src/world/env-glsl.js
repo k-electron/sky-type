@@ -4,7 +4,7 @@
 export const COMMON = /* glsl */ `
 float fall(float a, float b, float x) { return 1. - smoothstep(a, b, x); } // 1 to 0; smoothstep itself needs a < b
 precision highp float;
-uniform float uAspect, uTime, uSpeed, uHeat, uDawn;
+uniform float uAspect, uAxis, uTime, uSpeed, uHeat, uDawn;
 varying vec4 vClip;
 const vec2 SUN = vec2(0., .155);
 
@@ -15,8 +15,8 @@ float noise(vec2 p) {
   return mix(mix(hash2(i), hash2(i + vec2(1, 0)), f.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), f.x), f.y);
 }
 
-/** Screen position with the vanishing point at 0,0 and the top edge at y = 1. */
-vec2 screenPos() { return vClip.xy / vClip.w * vec2(uAspect, 1.); }
+/** Screen position with the vanishing point at 0,0, in half screen heights. uAxis is where that point sits in clip space. */
+vec2 screenPos() { return (vClip.xy / vClip.w - vec2(0., uAxis)) * vec2(uAspect, 1.); }
 
 /** Keeps everything behind the keyboard and around the tiny far ships quiet. */
 float quiet(vec2 q) {

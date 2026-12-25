@@ -58,7 +58,10 @@ export const KEYS = ROWS.flatMap((row, r) => {
 });
 export const KEY = Object.fromEntries(KEYS.map((k) => [k.code, k]));
 
-/** Screen layout in CSS px. The vanishing point is the exact centre of the viewport. */
+/** Where the vanishing point sits, as a fraction of the screen height from the top. */
+export const VANISH_Y = 0.41;
+
+/** Screen layout in CSS px. */
 export function computeLayout(width, height) {
   const u = Math.min((width * 0.7) / BOARD_W, (height * 0.405) / BOARD_H);
   const boardW = u * BOARD_W;
@@ -73,7 +76,7 @@ export function computeLayout(width, height) {
     r.cy = r.top + r.h / 2;
     rects[k.code] = r;
   }
-  return { width, height, u, board: { left, top, w: boardW, h: boardH }, vanish: { x: width / 2, y: height / 2 }, rects };
+  return { width, height, u, board: { left, top, w: boardW, h: boardH }, vanish: { x: width / 2, y: height * VANISH_Y }, rects };
 }
 
 // ---- world mapping -------------------------------------------------------
@@ -88,7 +91,7 @@ export const worldPerPx = (layout, d = RANGE) => (2 * d * Math.tan((FOV * Math.P
 export function keyInWorld(layout, code) {
   const k = worldPerPx(layout);
   const r = layout.rects[code];
-  return { x: (r.cx - layout.width / 2) * k, y: (layout.height / 2 - r.cy) * k, w: r.w * k, h: r.h * k };
+  return { x: (r.cx - layout.vanish.x) * k, y: (layout.vanish.y - r.cy) * k, w: r.w * k, h: r.h * k };
 }
 
 /** Depth of a ship `ahead` places behind the one in shoot range. Fractional while the convoy advances. */
@@ -97,7 +100,6 @@ export const depthAt = (ahead) => RANGE * SPACING ** ahead;
 /** Wing cannon muzzle in camera space, at the given depth. hand is 'L' or 'R'. */
 export function muzzle(layout, hand) {
   const d = 5;
-  const k = worldPerPx(layout, d) * (layout.height / 2);
-  const aspect = layout.width / layout.height;
-  return { x: (hand === 'L' ? -1 : 1) * 0.93 * aspect * k, y: -0.2 * k, z: -d };
+  const k = worldPerPx(layout, d);
+  return { x: (hand === 'L' ? -1 : 1) * 0.465 * layout.width * k, y: (layout.vanish.y - 0.6 * layout.height) * k, z: -d };
 }

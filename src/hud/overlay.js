@@ -59,7 +59,10 @@ export function createOverlay(root, { level, on }) {
       top.classList.toggle('off', name === 'title' || name === 'results');
       strip.classList.toggle('off', name !== null);
     },
-    resize(layout) { root.style.setProperty('--u', Math.min(layout.u, layout.width / 22) + 'px'); },
+    resize(layout) {
+      root.style.setProperty('--u', Math.min(layout.u, layout.width / 22) + 'px');
+      root.style.setProperty('--strip', `${layout.height - layout.vanish.y + layout.height * 0.065}px`);
+    },
     setting(which, isOn) {
       root.querySelector(`[data-do=${which}]`).textContent = `${which === 'mute' ? 'Sound' : 'Shake'}: ${isOn ? 'on' : 'off'}`;
     },

@@ -324,7 +324,7 @@ export function createEnvironment({ scene, layout }) {
   scene.add(root);
 
   const shared = {
-    uAspect: { value: 1.6 }, uTime: { value: 0 }, uSpeed: { value: 0.3 }, uHeat: { value: 0 }, uDawn: { value: 0 },
+    uAspect: { value: 1.6 }, uAxis: { value: 0 }, uTime: { value: 0 }, uSpeed: { value: 0.3 }, uHeat: { value: 0 }, uDawn: { value: 0 },
     uScroll: { value: 0 }, uStreet: { value: 0 }, uRain: { value: 0 }, uStreak: { value: 0.3 },
   };
   const make = (vertexShader, fragmentShader, extra = {}) => new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms: shared, ...extra });
@@ -443,7 +443,7 @@ export function createEnvironment({ scene, layout }) {
 
   let dawn = 0, dawning = false, bank = 0;
   const env = {
-    resize(l) { shared.uAspect.value = l.width / l.height; },
+    resize(l) { shared.uAspect.value = l.width / l.height; shared.uAxis.value = 1 - 2 * (l.vanish.y / l.height); },
     celebrate() { dawning = true; },
     update(dt, t, s) {
       if (s.phase === 'intro' || s.phase === 'ready') dawning = false;

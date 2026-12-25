@@ -111,6 +111,12 @@ if (SIZES[part]) {
   await frames(p, 4);
   const o = await overlap(p);
   ok('still matches after a resize', o.off <= 2, `${o.off.toFixed(2)}px`);
+  const axis = await p.evaluate(() => {
+    const { camera, layout, THREE } = window.__sky;
+    const q = new THREE.Vector3(0, 0, -3000).project(camera);
+    return Math.hypot((q.x + 1) / 2 * layout.width - layout.vanish.x, (1 - q.y) / 2 * layout.height - layout.vanish.y);
+  });
+  ok('ships come from the vanishing point', axis < 0.01, `${axis.toFixed(3)}px off`);
   const watch = await p.evaluate(() => window.__watch);
   ok('one ship in range at most', watch.maxInRange === 1 && watch.past === 0, `${watch.frames} frames`);
   ok('no browser errors', !p.errors.length, p.errors.slice(0, 3).join(' | '));

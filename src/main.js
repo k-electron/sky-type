@@ -27,7 +27,7 @@ let layout = computeLayout(innerWidth, innerHeight);
 
 // ---- renderer ----
 const renderer = new THREE.WebGLRenderer({ canvas: document.querySelector('#world'), antialias: false, powerPreference: 'high-performance' });
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMapping = THREE.NeutralToneMapping; // keeps hues true, so a ship matches its key
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x05030f);
 const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 4000); // never moves: ships are aligned to it
@@ -163,7 +163,9 @@ function resize() {
   scale = Math.min(devicePixelRatio || 1, 1.5) * factor;
   dirty = true; // redraw once even if paused
   camera.aspect = layout.width / layout.height;
-  camera.updateProjectionMatrix();
+  // Slide the picture, never tilt the camera: the view axis lands on the vanishing point and
+  // ships keep their exact on-screen size at every key.
+  camera.setViewOffset(layout.width, layout.height, 0, layout.height / 2 - layout.vanish.y, layout.width, layout.height);
   renderer.setPixelRatio(scale);
   renderer.setSize(layout.width, layout.height, false);
   composer.setPixelRatio(scale);
@@ -269,5 +271,5 @@ renderer.setAnimationLoop(frame);
 
 if (import.meta.env.DEV) {
   window.render_game_to_text = () => JSON.stringify({ phase: run.phase, index: run.head, inRange: run.inRange, duds: run.duds, streak: run.streak, paused, results: resultsUp, expected: run.expected?.code ?? null });
-  window.__sky = { get run() { return run; }, get layout() { return layout; }, get scale() { return scale; }, camera, scene, renderer, fleet, weapons, seq, convoy, stepFrame, THREE };
+  window.__sky = { get run() { return run; }, get layout() { return layout; }, get scale() { return scale; }, camera, scene, renderer, fleet, weapons, seq, convoy, stepFrame, redraw: () => composer.render(0), THREE };
 }

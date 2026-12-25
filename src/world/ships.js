@@ -31,21 +31,19 @@ float sq(float x) { return x * x; }
 void main() {
   vec3 n = normalize(vN);
   vec3 v = normalize(-vW);
-  // cold sky above, hot street below: the canyon the ship is flying through
+  // Painted in its finger's colour and lit by plain white light, so nothing shifts the hue.
   float up = n.y * .5 + .5;
-  vec3 light = mix(vec3(.55, .10, .42), vec3(.22, .42, .95), up) * (.35 + .65 * abs(n.y));
-  light += vec3(.9, .95, 1.1) * pow(max(dot(n, normalize(vec3(.35, .75, .55))), 0.), 3.) * .8;
+  float light = .30 + .55 * up * up + .25 * max(n.z, 0.) + .9 * pow(max(dot(n, normalize(vec3(.35, .75, .55))), 0.), 3.);
   // plating
   vec2 cell = vP.xy * 7.;
   float tone = .75 + .5 * hash(floor(cell * vec2(.7, 1.)));
   vec2 g = abs(fract(cell * vec2(.7, 1.)) - .5);
   float seam = smoothstep(.44, .5, max(g.x, g.y)) * (1. - uFar);
-  vec3 hull = vec3(.055, .060, .095) * tone * light * (1. - .6 * seam);
+  vec3 hull = uHue * .34 * tone * light * (1. - .6 * seam);
   float rim = pow(max(0., 1. - abs(dot(n, v))), 2.5); // MSAA extrapolates varyings: never pow() a negative
   hull += uHue * rim * .3;
-  // the middle distance is seen through dark key glass, so lift it
   float big = step(3., uSize.x / uSize.y); // the carrier has plenty of plate already
-  hull *= mix(3.8, 1.7, big) * (1. - uDock) + 2. * uDock;
+  hull *= mix(1.5, .8, uDock); // docked, the plate drops back so the trim and the legend read
   // a few pixels wide, the ship must still say which finger it wants
   hull += uHue * uFar * mix(.55, .3, big);
 
@@ -60,7 +58,7 @@ void main() {
   vec2 port = vP.xy * vec2(17., 22.);
   vec2 inPort = abs(fract(port) - .5);
   float on = step(.5, hash(floor(port) + 3.)) * step(max(inPort.x, inPort.y), .28);
-  vec3 win = hull + mix(uHue, vec3(1., .85, .6), .4) * max(on, uFar * .5) * .8;
+  vec3 win = hull + mix(uHue, vec3(1.), .25) * max(on, uFar * .5) * .8;
 
   vec3 col = vM < .5 ? hull : vM < 1.5 ? trim : vM < 2.5 ? hot : win;
   gl_FragColor = vec4(col, uFade);

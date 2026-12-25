@@ -19,7 +19,7 @@ html, body { height: 100%; overflow: hidden; background: var(--void); color: var
 .stat.r { text-align: right; }
 
 /* Bottom edge stays put as lines change length, so the eye never has to hunt for it. */
-.strip { position: absolute; left: 50%; bottom: 57.5%; transform: translateX(-50%); transition: opacity .3s;
+.strip { position: absolute; left: 50%; bottom: var(--strip); transform: translateX(-50%); transition: opacity .3s;
   text-align: center; font-family: var(--mono); font-size: calc(var(--u) * .56); line-height: 1.35; white-space: pre;
   padding: calc(var(--u) * .2) calc(var(--u) * 1.4) calc(var(--u) * .16); background: linear-gradient(90deg, #05030f00, #05030fe0 9%, #05030fe0 91%, #05030f00); }
 .strip .line { letter-spacing: .02em; }

@@ -111,7 +111,7 @@ export function createCockpit({ scene, layout }) {
   // px on screen -> point at depth d
   const at = (x, y, d) => {
     const k = (2 * d * TAN) / l.height;
-    return new THREE.Vector3((x - l.width / 2) * k, (l.height / 2 - y) * k, -d);
+    return new THREE.Vector3((x - l.width / 2) * k, (l.vanish.y - y) * k, -d);
   };
   const add = (geo, mat, parent = root) => { const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; parent.add(m); return m; };
 
