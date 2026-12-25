@@ -47,7 +47,7 @@ const audio = createAudio();
 const keyboard = await createKeyboardHud({ canvas: document.querySelector('#hud') });
 
 // ---- game ----
-let run, paused = false, best = loadBest(), shake = 0, lean = 0, doneT = 0, resultsUp = false, boot = 0, speed = 0.3, ghostAt = 0, handsShown = 1, teach = 0.5;
+let run, paused = false, best = loadBest(), shake = 0, lean = 0, doneT = 0, resultsUp = false, boot = 0, speed = 0.3, ghostAt = 0, handsShown = 0;
 let calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function loadBest() {
@@ -233,14 +233,13 @@ function stepFrame(dt, wall = dt) {
     dirty = false;
   }
   const head = run.phase === 'playing' || run.phase === 'intro' ? seq[run.head] : null;
-  // Hands leave for the results, where the keyboard is a report. On the title every finger shows its colour.
+  // Hands leave for the results, where the keyboard is a report. On the title they are only hinted at.
   if (!paused) {
-    const k = Math.min(1, dt * 5);
-    handsShown += ((run.phase === 'done' ? 0 : 1) - handsShown) * k;
-    teach += ((run.phase === 'ready' ? 0.5 : 0) - teach) * k;
+    const want = run.phase === 'done' ? 0 : run.phase === 'ready' ? 0.55 : 1;
+    handsShown += (want - handsShown) * Math.min(1, dt * 5);
   }
   keyboard.update(paused ? 0 : dt, clock, {
-    hands: { job: head ? { id: run.head, code: head.code, ...fingerFor(seq, run.head) } : null, show: handsShown, glowAll: teach },
+    hands: { job: head ? { id: run.head, code: head.code, ...fingerFor(seq, run.head) } : null, show: handsShown },
     targetCode: run.inRange ? head?.code : null,
     nearCode: head && !run.inRange ? head.code : null,
     nearness: head ? Math.max(0, 1 - (run.head - run.front)) : 0,

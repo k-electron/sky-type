@@ -10,7 +10,7 @@ const HOME = {
   L: { pinky: 'KeyA', ring: 'KeyS', middle: 'KeyD', index: 'KeyF' },
   R: { pinky: 'Semicolon', ring: 'KeyL', middle: 'KeyK', index: 'KeyJ' },
 };
-const THUMB_REST = [6.36, 4.46];
+const THUMB_REST = [6.04, 4.42];
 const PAD = [0.07, 0.16]; // fingertips land a little off the middle of the cap, clear of the letter
 
 const cap = (code) => { const k = KEY[code]; return [k.x + k.w / 2 + PAD[0], k.y + 0.5 + PAD[1]]; };
@@ -75,9 +75,10 @@ void main() { vP = mix(uBox.xy, uBox.zw, uv); gl_Position = projectionMatrix * v
 
 const frag = /* glsl */ `
 precision highp float;
-uniform vec2 uJoint[20]; uniform vec4 uR[5], uNail[5]; uniform vec3 uHue[5]; uniform float uGlow[5];
+uniform vec2 uJoint[20]; uniform vec4 uR[5]; uniform vec2 uLast[5]; uniform vec3 uHue[5]; uniform float uGlow[5];
 uniform vec2 uWrist; uniform float uU, uShow, uFloor;
 varying vec2 vP;
+const vec3 uWeb = vec3(.04, .28, .26);
 
 // Distance to one bone with flesh on it: wider at the joints than between them.
 // t is how far along it the nearest point is, axis the distance to the bone itself.
@@ -102,8 +103,8 @@ float stroke(float d) { return 1. - smoothstep(.35, 1.25, abs(d) * uU); }
 void main() {
   float t, axis, palm = 9.;
   for (int i = 0; i < 4; i++) {
-    vec2 k = uJoint[i * 4], up = mix(k, uJoint[i * 4 + 1], .10);
-    palm = smin(palm, limb(vP, up, uWrist + (k - uJoint[4]) * .6, uR[i].x, .62, 0., t, axis), .34);
+    vec2 k = uJoint[i * 4], up = mix(k, uJoint[i * 4 + 1], uWeb.x);
+    palm = smin(palm, limb(vP, up, uWrist + (k - uJoint[4]) * .6, uR[i].x, .62, 0., t, axis), uWeb.y);
   }
   float f[5]; float bone[5];
   vec3 wash[5]; float washA[5];
@@ -118,8 +119,7 @@ void main() {
       float to = i == 4 ? (j == 0 ? 0. : j == 1 ? .52 : 1.) : (j == 0 ? .44 : j == 1 ? .78 : 1.);
       f[i] = smin(f[i], seg, .08);
       float w = exp(-seg * 16.); along += mix(from, to, t) * w; weight += w; // blended, so no step shows at a bent joint
-      // the bone stops short of the nail
-      if (j < 2) line = min(line, axis);
+      line = min(line, j < 2 ? axis : length(vP - mix(a, b, min(t, .6)))); // the bone stops short of the fingertip
       float c = length(vP - a);
       if (j > 0 || i < 4) { rings = max(rings, stroke(c - .075)); hole = min(hole, smoothstep(.06, .09, c)); }
     }
@@ -144,12 +144,12 @@ void main() {
     float hold = palm;
     for (int j = max(i - 1, 0); j < min(i + 1, 3); j++) {
       vec2 k = uJoint[j * 4], n = uJoint[j * 4 + 4];
-      hold = min(hold, patchOf(vP, k, mix(k, uJoint[j * 4 + 1], .42), mix(n, uJoint[j * 4 + 5], .42), n, .10));
+      hold = min(hold, patchOf(vP, k, mix(k, uJoint[j * 4 + 1], uWeb.z), mix(n, uJoint[j * 4 + 5], uWeb.z), n, .10));
       hold = min(hold, patchOf(vP, k, n, uWrist + (n - uJoint[4]) * .6, uWrist + (k - uJoint[4]) * .6, .10));
       // two fingers pressed together share one line, down to the web
       if (j == i) touch = max(touch, stroke(seam[j]) * (1. - smoothstep(0., 1.5 / uU, max(f[j], f[j + 1]))) * smoothstep(.12, .50, dot(vP - k, uJoint[j * 4 + 1] - k) / dot(uJoint[j * 4 + 1] - k, uJoint[j * 4 + 1] - k)));
     }
-    top = min(top, smin(f[i], hold, .34));
+    top = min(top, smin(f[i], hold, uWeb.y));
   }
   float d = min(top, f[4]);
   float over = smoothstep(-.01, .02, top); // 0 where the hand covers the thumb
@@ -165,22 +165,16 @@ void main() {
   vec3 col = vec3(0.); float glow = 0.;
   for (int i = 0; i < 5; i++) {
     float seen = i == 4 ? over : own[i];
-    vec2 ax = uNail[i].xy, tip = uJoint[i * 4 + 3], q = vP - tip;
-    float r = uR[i].w;
-    q = vec2(dot(q, vec2(-ax.y, ax.x)), dot(q, ax)) / r;
-    // a nail seen at a slant is shorter and sits nearer the front of the finger
-    vec2 n = q - vec2(0., uNail[i].z);
-    float nail = pow(pow(abs(n.x) / .58, 3.) + pow(abs(n.y) / uNail[i].w, 3.), 1. / 3.);
+    vec2 ax = uLast[i];
     // the skin creases over the bent joints, arched the way a tube tipping away from you is
     for (int j = 1; j < 3; j++) {
       if (i == 4 && j == 1) continue;
       vec2 m = vP - uJoint[i * 4 + j];
       m = vec2(dot(m, vec2(-ax.y, ax.x)), dot(m, ax)) / uR[i][j];
       float arc = m.y - .34 + .50 * m.x * m.x;
-      marks = max(marks, .8 * seen * stroke(arc * uR[i][j]) * (1. - smoothstep(.35, .65, abs(m.x))) * smoothstep(1., 1.15, nail));
+      marks = max(marks, .8 * seen * stroke(arc * uR[i][j]) * (1. - smoothstep(.35, .65, abs(m.x))));
     }
-    marks = max(marks, seen * (1. - smoothstep(.5, 1.5, abs(nail - 1.) * r * min(.58, uNail[i].w) * uU)));
-    bones = max(bones, seen * bone[i] * smoothstep(.95, 1.1, nail));
+    bones = max(bones, seen * bone[i]);
     col = max(col, wash[i] * seen); glow = max(glow, washA[i] * seen);
   }
   vec3 ink = vec3(.78, .86, .94);
@@ -197,7 +191,7 @@ export function createHands() {
     const uniforms = {
       uOrigin: { value: new THREE.Vector2() }, uU: { value: 50 }, uBox: { value: new THREE.Vector4() }, uFloor: { value: 6 },
       uWrist: { value: new THREE.Vector2() }, uShow: { value: 0 },
-      uJoint: { value: Array.from({ length: 20 }, () => new THREE.Vector2()) }, uNail: { value: FINGERS.map(() => new THREE.Vector4()) },
+      uJoint: { value: Array.from({ length: 20 }, () => new THREE.Vector2()) }, uLast: { value: FINGERS.map(() => new THREE.Vector2()) },
       uR: { value: FINGERS.map((f) => new THREE.Vector4(...girth(f))) }, uGlow: { value: [0, 0, 0, 0, 0] },
       uHue: { value: fingers.map((f) => { c.setHex(KEY[f.finger === 'thumb' ? 'Space' : HOME[hand][f.finger]].color, THREE.LinearSRGBColorSpace); return new THREE.Vector3(c.r, c.g, c.b); }) },
     };
@@ -222,8 +216,8 @@ export function createHands() {
         s.u.uFloor.value = floor;
       }
     },
-    /** job and nearness as in createPose. glowAll lights every finger, to teach the colours. */
-    update(dt, { job = null, nearness = 0, show = 1, glowAll = 0 }) {
+    /** job and nearness as in createPose. show: how visible the hands are, 0 to 1. */
+    update(dt, { job = null, nearness = 0, show = 1 }) {
       pose.update(dt, job, nearness);
       sides.forEach((s, n) => {
         s.mesh.visible = show > 0.004;
@@ -239,17 +233,17 @@ export function createHands() {
         const yields = 0.55 * over * Math.max(0, (side > 0 ? 2 * MID - ox : ox) - 6.15);
         const tips = s.fingers.map((f) => {
           const dip = 0.10 * Math.sin(Math.PI * f.tap); // the small pull of a key press
-          return f.finger === 'thumb' ? [f.tip[0] + side * (0.14 * Math.min(1, across) - 0.40 * yields - dip * 0.6), f.tip[1] + tuck + yields + dip * 0.6] : [f.tip[0], f.tip[1] + dip];
+          return f.finger === 'thumb' ? [f.tip[0] + side * (0.06 * Math.min(1, across) - 0.40 * yields - dip * 0.6), f.tip[1] + tuck + yields + dip * 0.6] : [f.tip[0], f.tip[1] + dip];
         });
         const { fingers, wrist } = solveHand(s.hand, tips, s.rests);
         const box = [99, 99, -99];
-        fingers.forEach(({ joints, nail, slope }, i) => {
+        fingers.forEach(({ joints, last }, i) => {
           joints.forEach(([x, y], j) => {
             s.u.uJoint.value[i * 4 + j].set(x, y);
             box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x);
           });
-          s.u.uNail.value[i].set(nail[0], nail[1], 0.42 - 0.20 * slope, 0.30 + 0.32 * slope);
-          s.u.uGlow.value[i] = Math.max(s.fingers[i].glow, glowAll);
+          s.u.uLast.value[i].set(...last);
+          s.u.uGlow.value[i] = s.fingers[i].glow;
         });
         s.u.uWrist.value.set(...wrist);
         s.u.uBox.value.set(box[0] - 0.6, box[1] - 0.45, box[2] + 0.6, floor); // draw no more than the hand covers

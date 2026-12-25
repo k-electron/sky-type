@@ -202,14 +202,13 @@ test('hand rig: every reach ends on its key with the joints in order and none fo
   }
 });
 
-test('hand rig: a far key straightens the finger and a near one curls it; middle curls most at rest, pinky least', () => {
+test('hand rig: a far key straightens the finger and a near one curls it; at rest middle and ring curl, index and pinky barely do', () => {
   for (const [hand, up, home, down, finger] of [['L', 'KeyE', 'KeyD', 'KeyC', 'middle'], ['R', 'KeyO', 'KeyL', 'Period', 'ring'], ['L', 'KeyR', 'KeyF', 'KeyV', 'index']]) {
     const [a, b, c] = [up, home, down].map((k) => reach(hand, finger, [KEY[k].x + 0.57, KEY[k].y + 0.66]).fingers[FINGERS.indexOf(finger)].bend);
     assert.ok(a < b && b < c, `${finger}: ${a} ${b} ${c}`);
   }
   const bends = solveHand('L', rests('L'), rests('L')).fingers.slice(0, 4).map((f) => f.bend);
-  assert.equal(Math.max(...bends), bends[2]);
-  assert.equal(Math.min(...bends), bends[0]);
+  assert.ok(Math.min(bends[1], bends[2]) > 1.5 * Math.max(bends[0], bends[3]), `${bends}`);
 });
 
 test('hand rig: joints glide, never pop, as a fingertip crosses the board; the hands mirror', () => {
@@ -233,10 +232,10 @@ const turned = ([a, b, c, d]) => {
   return (Math.atan2(p[0] * q[1] - p[1] * q[0], p[0] * q[0] + p[1] * q[1]) * 180) / Math.PI;
 };
 
-test('hand rig: every finger curls clockwise on the left hand and counter-clockwise on the right, longest most', () => {
+test('hand rig: fingers curl clockwise on the left hand and counter-clockwise on the right, and the thumb the opposite way', () => {
   for (const [hand, way] of [['L', 1], ['R', -1]]) {
     const [pinky, ring, middle, index, thumb] = solveHand(hand, rests(hand), rests(hand)).fingers.map((f) => turned(f.joints) * way);
-    assert.ok(middle > ring && ring > index && index > pinky && pinky > 5 && thumb > 2, `${hand}: ${[pinky, ring, middle, index, thumb]}`);
+    assert.ok(Math.min(middle, ring) > 1.5 * Math.max(index, pinky) && Math.min(index, pinky) > 3 && thumb < -20, `${hand}: ${[pinky, ring, middle, index, thumb]}`);
   }
   for (const code of new Set(buildSequence(LEVEL.lines).map((x) => x.code))) {
     const key = KEY[code];
@@ -278,5 +277,18 @@ test('hands: the gap beside the thumb stays open down the whole screen while the
       }
       assert.ok(open > 0.1, `${code}: ${open.toFixed(2)} open at ${y.toFixed(1)}`);
     }
+  });
+});
+
+test('hands: the two thumbs never touch, whatever the fingers are doing', () => {
+  const hands = createHands();
+  hands.resize({ height: 720, u: 58.2, board: { left: 204, top: 397 } });
+  [...new Set(buildSequence(LEVEL.lines).map((x) => x.code))].forEach((code, id) => {
+    const { finger } = KEY[code], hand = KEY[code].hand === 'B' ? 'R' : KEY[code].hand;
+    for (let i = 0; i < 90; i++) hands.update(1 / 60, { job: { id, code, hand, finger }, nearness: Math.min(1, i / 20) });
+    const [l, r] = hands.group.children.map((m) => m.material.uniforms.uJoint.value.slice(16));
+    const w = girth('thumb'), inner = (j) => r[j].x - w[j] - (l[j].x + w[j]);
+    for (const j of [2, 3]) if (Math.max(l[j].y, r[j].y) - w[j] < 5.55) assert.ok( // further down is off the screen
+      inner(j) > 0.1, `${code} joint ${j}: ${inner(j).toFixed(2)} apart`);
   });
 });
