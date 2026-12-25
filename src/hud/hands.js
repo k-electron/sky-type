@@ -93,9 +93,13 @@ float smin(float a, float b, float k) { float h = max(k - abs(a - b), 0.) / k; r
 float patchOf(vec2 p, vec2 a, vec2 b, vec2 c, vec2 d, float r) {
   vec2 ac = c - a, bd = d - b; float turn = ac.x * bd.y - ac.y * bd.x < 0. ? -1. : 1.;
   vec2 v[4]; v[0] = a; v[1] = b; v[2] = c; v[3] = d;
-  float far = -9.;
-  for (int i = 0; i < 4; i++) { vec2 e = v[(i + 1) % 4] - v[i]; far = max(far, turn * dot(p - v[i], vec2(e.y, -e.x)) / max(length(e), 1e-3)); }
-  return far - r;
+  float far = -9., near = 99.; // near: true distance to the outline, so no corner sticks out
+  for (int i = 0; i < 4; i++) {
+    vec2 e = v[(i + 1) % 4] - v[i], q = p - v[i]; float ee = max(dot(e, e), 1e-6);
+    far = max(far, turn * dot(q, vec2(e.y, -e.x)) * inversesqrt(ee));
+    q -= e * clamp(dot(q, e) / ee, 0., 1.); near = min(near, dot(q, q));
+  }
+  return (far > 0. ? sqrt(near) : far) - r;
 }
 // a line of one weight in true pixels, just inside the edge
 float hair(float d) { float s = max(length(vec2(dFdx(d), dFdy(d))), .55 / uU); return 1. - smoothstep(.45, 1.35, abs(d / s + 1.)); }
@@ -241,14 +245,15 @@ export function createHands() {
           return f.finger === 'thumb' ? [f.tip[0] + side * (0.06 * Math.min(1, across) - 0.40 * yields - dip * 0.6), f.tip[1] + tuck + yields + dip * 0.6] : [f.tip[0], f.tip[1] + dip];
         });
         // a finger coming down to the bottom row comes down to the right too, so the one beside it moves over
-        const next = side; // which way the finger to the right lies in FINGERS order
+        const aside = [0, 0, 0, 0], next = side; // which way the finger to the right lies in FINGERS order
         for (let i = 0; i < 4; i++) {
           const [x, y] = s.fingers[i].tip, home = s.rests[i];
           const push = Math.min(1, Math.max(0, y - home[1])) * Math.min(1, Math.max(0, (x - home[0]) / 0.25));
-          if (i + next >= 0 && i + next < 4) tips[i + next][0] += 0.16 * push;
-          if (i + 2 * next >= 0 && i + 2 * next < 4) tips[i + 2 * next][0] += 0.06 * push;
+          aside[i] -= 0.05 * push;
+          if (i + next >= 0 && i + next < 4) { tips[i + next][0] += 0.16 * push; aside[i + next] += 0.16 * push; }
+          if (i + 2 * next >= 0 && i + 2 * next < 4) { tips[i + 2 * next][0] += 0.06 * push; aside[i + 2 * next] += 0.10 * push; }
         }
-        const { fingers, wrist } = solveHand(s.hand, tips, s.rests);
+        const { fingers, wrist } = solveHand(s.hand, tips, s.rests, aside);
         const box = [99, 99, -99];
         fingers.forEach(({ joints, last }, i) => {
           joints.forEach(([x, y], j) => {

@@ -79,9 +79,9 @@ function solveThumb(shift, tip) {
 
 /**
  * hand: 'L' or 'R'. tips and rests: five board points in FINGERS order, where each fingertip is and
- * where it rests. Returns the five fingers' joints (knuckle first, tip last) and the wrist.
+ * where it rests. aside: how far each knuckle is nudged to the right. Returns the five fingers' joints (knuckle first, tip last) and the wrist.
  */
-export function solveHand(hand, tips, rests) {
+export function solveHand(hand, tips, rests, aside = [0, 0, 0, 0]) {
   const flip = hand === 'L' ? (p) => p : ([x, y]) => [2 * MID - x, y];
   const t = tips.map(flip), rest = rests.map(flip);
   const off = t.map((p, i) => [p[0] - rest[i][0], p[1] - rest[i][1]]);
@@ -90,7 +90,7 @@ export function solveHand(hand, tips, rests) {
   const fingers = FINGERS.map((name, i) => {
     if (name === 'thumb') return solveThumb([drift[0] + off[i][0] * 0.8, drift[1] * 0.3 + off[i][1] * 0.8], t[i]);
     const { knuckle } = HAND[name]; // a reaching finger swings from its knuckle, and brings it along a little
-    return solveFinger(HAND[name], [knuckle[0] + drift[0] + off[i][0] * 0.04, knuckle[1] + drift[1] + off[i][1] * (off[i][1] > 0 ? 0.55 : name === 'index' || name === 'pinky' ? 0.6 : 0.3)], t[i]); // and the hand backs off for the bottom row
+    return solveFinger(HAND[name], [knuckle[0] + drift[0] + off[i][0] * 0.04 + (hand === 'L' ? aside[i] : -aside[i]), knuckle[1] + drift[1] + off[i][1] * (off[i][1] > 0 ? 0.55 : name === 'index' || name === 'pinky' ? 0.6 : 0.3)], t[i]); // and the hand backs off for the bottom row
   });
   const mirror = ([x, y]) => (hand === 'L' ? [x, y] : [-x, y]);
   return {
