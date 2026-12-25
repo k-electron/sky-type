@@ -87,6 +87,7 @@ function onEvent(type, e) {
   if (type === 'done') {
     resultsUp = false;
     overlay.screen('ending'); // no panel yet: clear the text away and let the finale play
+    ascent.reset(calm);
     fireworks.start();
     environment.celebrate();
     audio.finale();
@@ -97,7 +98,7 @@ function newRun() {
   run = new Run(seq, onEvent);
   if (assists.keyboard < 1) boot = 0; // power comes back the way it first came on
   assists.reset();
-  if (ascent.t > 0) { ascent.reset(); fireworks.clear(); environment.arrive(); }
+  if (ascent.t > 0) { ascent.reset(false); fireworks.clear(); environment.arrive(); }
   keyboard.setHeat(null);
   resultsUp = false;
   ghostAt = 0;
@@ -123,7 +124,7 @@ function setPaused(p) {
 function showResults() {
   resultsUp = true;
   resultsFor = 0;
-  if (ascent.t < RESULTS_AT) { ascent.finish(calm); fireworks.clear(); environment.arrive(); } // skipped: cut to space through the dark
+  if (ascent.t < RESULTS_AT) { ascent.finish(); fireworks.clear(); environment.arrive(); audio.land(); } // skipped: cut to space through the dark
   boot = 0;
   assists.restore(); // the keyboard is where the slow keys are shown
   const wpm = run.wpm;
@@ -229,7 +230,7 @@ function stepFrame(dt, wall = dt) {
     if (!resultsUp) assists.update(dt, run.head, calm);
     boot = Math.min(1, boot + dt / 1.1);
     if (run.phase === 'done') {
-      ascent.update(dt, calm);
+      ascent.update(dt);
       if (resultsUp) resultsFor += dt;
       if (ascent.t > RESULTS_AT && !resultsUp) showResults();
     }

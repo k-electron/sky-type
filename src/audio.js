@@ -85,7 +85,7 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
     }
   }
 
-  let ending = []; // buses of the last finale
+  let ending = [], engines = null; // buses of the last finale
 
   function build() {
     const out = gain(0.86, ctx.destination);
@@ -402,6 +402,9 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       play([c], [thud], end, end + 0.23);
     },
 
+    /** The flight was skipped: no engines behind the results. */
+    land() { engines?.gain.setTargetAtTime(0, ctx.currentTime, 0.06); },
+
     /** A firework, some way off: a soft thump with a breath of crackle behind it. */
     pop({ pan = 0, size = 1 } = {}) {
       if (!ctx) return;
@@ -426,12 +429,13 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       session = openSession('bed', boom + 3.4);
 
       // the engines open up as the nose lifts, and fall away with the air
-      const push = gain(0, g.sfx), roar = filter('lowpass', 90, 0.8, push), deep = gain(0.5, push);
+      engines = gain(1, g.sfx); // its own gain, with nothing scheduled on it, so it can be cut at any moment
+      const push = gain(0, engines), roar = filter('lowpass', 90, 0.8, push), deep = gain(0.5, push);
       param(push.gain, [[0, t + 0.25], [0.2, t + 1.5, 'lin'], [0.17, t + 3, 'lin'], [0, t + 5.6, 'lin']]);
       param(roar.frequency, [[90, t + 0.25], [760, t + 1.9, 'exp'], [420, t + 3.2, 'exp'], [70, t + 5.6, 'exp']]);
       const rumble = osc('sine', 38, deep);
       param(rumble.frequency, [[34, t + 0.25], [58, t + 1.9, 'exp'], [30, t + 5.6, 'exp']]);
-      play([noise(roar), rumble], [push, roar, deep], t, t + 5.7);
+      play([noise(roar), rumble], [push, roar, deep, engines], t, t + 5.7);
 
       const rise = gain(0, g.music);
       param(rise.gain, [[0, t], [0.2, boom - 0.03, 'lin'], [0, boom + 0.02, 'lin']]);
@@ -443,7 +447,7 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       play([noise(sweep), o], [rise, sweep, up], t, boom + 0.03);
 
       const home = gain(1, g.music), homeWet = gain(1, g.hall); // start() fades these if you replay early
-      ending = [home, homeWet, push];
+      ending = [home, homeWet, engines];
       // Home, in D major: the only F sharp in the score.
       const amp = gain(0, home);
       const wet = gain(0.5 * musicLevel, homeWet);

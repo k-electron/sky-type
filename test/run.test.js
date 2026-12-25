@@ -401,9 +401,10 @@ test('wrecks: every hull breaks into several pieces that together are the whole 
 test('ascent: still for the last kill, then up out of the city, into cloud before space, and never a jolt', () => {
   for (const calm of [false, true]) {
     const a = createAscent(), step = 1 / 120;
+    a.reset(calm);
     let last = { ...flightAt(0, calm), altitude: 0, travel: 0 };
     while (a.t < RESULTS_AT + 3) {
-      a.update(step, calm);
+      a.update(step);
       if (a.t < 0.3) assert.ok(a.pitch === 0 && a.altitude === 0);
       assert.ok(a.altitude >= last.altitude && a.travel > last.travel);
       for (const k of ['pitch', 'cloud', 'space', 'thrust', 'drift']) assert.ok(Math.abs(a[k] - last[k]) < 0.06, `${k} jumps at ${a.t}`);
@@ -416,9 +417,10 @@ test('ascent: still for the last kill, then up out of the city, into cloud befor
   }
   for (const calm of [false, true]) {
     const high = createAscent();
-    while (high.cloud < 1) high.update(1 / 60, calm);
+    high.reset(calm);
+    while (high.cloud < 1) high.update(1 / 60);
     assert.ok(high.altitude > 352, `over the tallest tower at ${high.altitude}`);
-    high.finish(calm);
+    high.finish();
     assert.ok(high.t >= RESULTS_AT && high.space === 1 && high.cloud === 0);
   }
   assert.ok(flightAt(9, true).pitch === flightAt(9).pitch && SKIP_AFTER < RESULTS_AT);

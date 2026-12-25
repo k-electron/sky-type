@@ -22,10 +22,11 @@ export function flightAt(t, calm = false) {
 }
 
 export function createAscent() {
+  let calm = false; // settled as the flight begins: changing it half way would jolt the nose
   const self = {
     t: 0, altitude: 0, travel: 0, ...flightAt(0),
-    reset() { Object.assign(self, { t: 0, altitude: 0, travel: 0 }, flightAt(0)); },
-    update(dt, calm) {
+    reset(gentle = false) { calm = gentle; Object.assign(self, { t: 0, altitude: 0, travel: 0 }, flightAt(0)); },
+    update(dt) {
       self.t += dt;
       Object.assign(self, flightAt(self.t, calm));
       const lift = calm ? 120 * ease(0.35, 1.6, self.t) : 0; // with so little pitch, rise straight up as well, or the city never drops away
@@ -33,7 +34,7 @@ export function createAscent() {
       self.travel += (calm ? 110 : 230) * self.drift * dt;
     },
     /** Straight to the end of the flight. */
-    finish(calm) { while (self.t < RESULTS_AT) self.update(1 / 30, calm); },
+    finish() { while (self.t < RESULTS_AT) self.update(1 / 30); },
   };
   return self;
 }
