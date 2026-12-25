@@ -116,7 +116,7 @@ void main() {
       // the colour runs the length of the finger, and a thumb's starts at its knuckle
       float from = i == 4 ? (j == 0 ? 0. : j == 1 ? 0. : .52) : (j == 0 ? 0. : j == 1 ? .44 : .78);
       float to = i == 4 ? (j == 0 ? 0. : j == 1 ? .52 : 1.) : (j == 0 ? .44 : j == 1 ? .78 : 1.);
-      f[i] = min(f[i], seg);
+      f[i] = smin(f[i], seg, .08);
       float w = exp(-seg * 16.); along += mix(from, to, t) * w; weight += w; // blended, so no step shows at a bent joint
       // the bone stops short of the nail
       if (j < 2) line = min(line, axis);
@@ -124,8 +124,12 @@ void main() {
       if (j > 0 || i < 4) { rings = max(rings, stroke(c - .075)); hole = min(hole, smoothstep(.06, .09, c)); }
     }
     bone[i] = max(stroke(line) * hole, rings);
-    float w = (1. - smoothstep(-.05, .02, f[i])) * pow(along / weight, 1.6) * uGlow[i];
-    wash[i] = uHue[i] * w; washA[i] = w;
+    washA[i] = (1. - smoothstep(-.05, .02, f[i])) * pow(along / weight, 1.6) * uGlow[i];
+  }
+  for (int i = 0; i < 5; i++) { // the colour stops where the next finger begins
+    if (i > 0 && i < 4) washA[i] *= smoothstep(-.02, .02, f[i - 1] - f[i]);
+    if (i < 3) washA[i] *= smoothstep(-.02, .02, f[i + 1] - f[i]);
+    wash[i] = uHue[i] * washA[i];
   }
 
   // fingers grow out of the hand with a small rounded web; the thumb stands apart and passes underneath
@@ -137,7 +141,7 @@ void main() {
       hold = min(hold, patchOf(vP, k, mix(k, uJoint[j * 4 + 1], .42), mix(n, uJoint[j * 4 + 5], .42), n, .10));
       hold = min(hold, patchOf(vP, k, n, uWrist + (n - uJoint[4]) * .6, uWrist + (k - uJoint[4]) * .6, .10));
       // two fingers pressed together share one line, down to the web
-      if (j == i) touch = max(touch, stroke((f[j] - f[j + 1]) * .5) * (1. - smoothstep(0., 1.5 / uU, max(f[j], f[j + 1]))) * smoothstep(-.02, .10, hold));
+      if (j == i) touch = max(touch, stroke((f[j] - f[j + 1]) * .5) * (1. - smoothstep(0., 1.5 / uU, max(f[j], f[j + 1]))) * smoothstep(-.40, .05, hold));
     }
     top = min(top, smin(f[i], hold, .34));
   }
@@ -218,17 +222,17 @@ export function createHands() {
       sides.forEach((s, n) => {
         s.mesh.visible = show > 0.004;
         s.u.uShow.value = show;
-        // The thumb tucks away when the index comes down across it (B, N, V, M)
-        // and makes room when it reaches inwards.
+        // The thumb drops back when the index comes down beside it (V, N, M), right out of sight for B,
+        // and shifts over with the hand when it reaches inwards.
         const side = s.hand === 'L' ? 1 : -1, index = s.fingers[3].tip, rest = s.rests[3];
         const across = Math.max(0, (index[0] - rest[0]) * side);
-        const tuck = Math.max(0, index[1] - rest[1]) * (0.35 + 0.65 * Math.min(1, across / 1.5));
+        const tuck = Math.max(0, index[1] - rest[1]) * (0.35 + 1.2 * Math.min(1, across / 1.5) ** 2);
         // It also gives way to the other hand's index, which comes right over to it for B.
         const [ox, oy] = sides[1 - n].fingers[3].tip, over = Math.min(1, Math.max(0, oy - rest[1]));
         const yields = 0.55 * over * Math.max(0, (side > 0 ? 2 * MID - ox : ox) - 6.15);
         const tips = s.fingers.map((f) => {
           const dip = 0.10 * Math.sin(Math.PI * f.tap); // the small pull of a key press
-          return f.finger === 'thumb' ? [f.tip[0] + side * (0.10 * Math.min(1, across) * (1 - Math.min(1, tuck)) - 0.40 * yields - dip * 0.6), f.tip[1] + 0.75 * tuck + yields + dip * 0.6] : [f.tip[0], f.tip[1] + dip];
+          return f.finger === 'thumb' ? [f.tip[0] + side * (0.14 * Math.min(1, across) - 0.40 * yields - dip * 0.6), f.tip[1] + tuck + yields + dip * 0.6] : [f.tip[0], f.tip[1] + dip];
         });
         const { fingers, wrist } = solveHand(s.hand, tips, s.rests);
         const box = [99, 99, -99];
