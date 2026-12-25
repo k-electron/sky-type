@@ -12,7 +12,7 @@ import { computeLayout, keyInWorld, depthAt, muzzle, FOV, KEY } from './layout.j
 import { LEVEL, buildSequence } from './level.js';
 import { Run } from './run.js';
 import { createAssists } from './assists.js';
-import { createAscent, RESULTS_AT, SKIP_AFTER } from './ascent.js';
+import { createAscent, LINGER, RESULTS_AT, SKIP_AFTER } from './ascent.js';
 import { createKeyboardHud } from './hud/keyboard.js';
 import { fingerFor, handFor } from './hud/hands.js';
 import { createOverlay } from './hud/overlay.js';
@@ -53,7 +53,7 @@ const assists = createAssists(LEVEL.assists, seq, (cues) => audio.fail({ seconds
 const keyboard = await createKeyboardHud({ canvas: document.querySelector('#hud') });
 
 // ---- game ----
-let run, paused = false, best = loadBest(), shake = 0, lean = 0, resultsUp = false, boot = 0, helpers = 1, speed = 0.3, ghostAt = 0, handsShown = 0;
+let run, paused = false, best = loadBest(), shake = 0, lean = 0, resultsUp = false, resultsFor = 0, boot = 0, helpers = 1, speed = 0.3, ghostAt = 0, handsShown = 0;
 let calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function loadBest() {
@@ -114,14 +114,16 @@ function launch() {
 
 function setPaused(p) {
   if (!p) document.activeElement?.blur(); // or the next space would press a menu button
-  if (p === paused || (p && run.phase !== 'intro' && run.phase !== 'playing')) return;
+  if (p === paused || (p && (run.phase === 'ready' || resultsUp))) return;
   paused = p;
-  overlay.screen(p ? 'pause' : null);
+  overlay.screen(p ? 'pause' : run.phase === 'done' ? 'ending' : null);
   p ? audio.pause() : audio.resume();
 }
 
 function showResults() {
   resultsUp = true;
+  resultsFor = 0;
+  if (ascent.t < RESULTS_AT) { ascent.finish(calm); fireworks.clear(); environment.arrive(); } // skipped: cut to space through the dark
   boot = 0;
   assists.restore(); // the keyboard is where the slow keys are shown
   const wpm = run.wpm;
@@ -157,14 +159,14 @@ addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return; // leave browser shortcuts alone
   if (e.code === 'Tab' && (paused || run.phase === 'ready' || resultsUp)) return; // menus stay reachable
   const onButton = e.target.closest?.('button') && (e.code === 'Enter' || e.code === 'Space');
-  if (onButton) { if (e.repeat) e.preventDefault(); return; }
+  if (onButton) { e.preventDefault(); if (!e.repeat) e.target.closest('button').click(); return; } // on the way down, so no letter typed before the release is lost
   if (KEY[e.code]) e.preventDefault(); // space scrolls, ' and / open quick find
   if (e.repeat) return;
   if (e.code === 'Escape') { setPaused(!paused); return; }
   if (paused) { if (e.code === 'Enter') setPaused(false); return; }
   if (run.phase === 'ready') { if (e.code === 'Space' || e.code === 'Enter') launch(); return; }
   if (run.phase === 'done') {
-    if (e.code === 'Enter') { if (resultsUp) launch(); else if (ascent.t > SKIP_AFTER) showResults(); }
+    if (e.code === 'Enter') { if (resultsUp) { if (resultsFor > LINGER) launch(); } else if (ascent.t > SKIP_AFTER) showResults(); }
     return;
   }
   run.press(e.code);
@@ -227,7 +229,8 @@ function stepFrame(dt, wall = dt) {
     if (!resultsUp) assists.update(dt, run.head, calm);
     boot = Math.min(1, boot + dt / 1.1);
     if (run.phase === 'done') {
-      ascent.update(dt * (resultsUp && ascent.t < RESULTS_AT ? 2.5 : 1), calm); // skipped ahead: hurry up behind the results
+      ascent.update(dt, calm);
+      if (resultsUp) resultsFor += dt;
       if (ascent.t > RESULTS_AT && !resultsUp) showResults();
     }
     helpers = run.phase === 'done' && !resultsUp ? Math.max(0, helpers - dt / 0.4) : 1; // nothing but the view on the way up

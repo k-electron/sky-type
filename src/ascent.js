@@ -3,6 +3,7 @@
 
 export const RESULTS_AT = 6.2; // seconds after the last shot
 export const SKIP_AFTER = 2; // Enter goes straight to the results from here on, never by accident before
+export const LINGER = 0.7; // the results stay at least this long, so an Enter meant for the flight cannot throw them away
 
 const DEG = Math.PI / 180;
 const ease = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -27,9 +28,12 @@ export function createAscent() {
     update(dt, calm) {
       self.t += dt;
       Object.assign(self, flightAt(self.t, calm));
-      self.altitude += self.speed * Math.sin(self.pitch) * dt;
+      const lift = calm ? 120 * ease(0.35, 1.6, self.t) : 0; // with so little pitch, rise straight up as well, or the city never drops away
+      self.altitude += (self.speed * Math.sin(self.pitch) + lift) * dt;
       self.travel += (calm ? 110 : 230) * self.drift * dt;
     },
+    /** Straight to the end of the flight. */
+    finish(calm) { while (self.t < RESULTS_AT) self.update(1 / 30, calm); },
   };
   return self;
 }

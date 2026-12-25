@@ -474,7 +474,7 @@ export function createEnvironment({ scene, layout }) {
   const env = {
     resize(l) { shared.uAspect.value = l.width / l.height; shared.uAxis.value = 1 - 2 * (l.vanish.y / l.height); },
     celebrate() { dawning = true; },
-    /** Back in the city for a new run: no flight down, just out of the dark. */
+    /** Somewhere else at once, back in the city or up in space: no flight there, just out of the dark. */
     arrive() { dawn = 0; dawning = false; shared.uBlack.value = 1; },
     /** A kill lights the wet street and the mist in its own colour, more so on a streak. */
     hit(color, heat) { echo.lerp(hue.setHex(color).multiplyScalar(0.25 + 0.75 * heat), 0.5); },

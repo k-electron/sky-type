@@ -414,8 +414,12 @@ test('ascent: still for the last kill, then up out of the city, into cloud befor
     a.reset();
     assert.deepEqual([a.t, a.altitude, a.travel, a.pitch, a.space], [0, 0, 0, 0, 0]);
   }
-  const high = createAscent();
-  while (high.cloud < 1) high.update(1 / 60, false);
-  assert.ok(high.altitude > 352, `over the tallest tower at ${high.altitude}`);
+  for (const calm of [false, true]) {
+    const high = createAscent();
+    while (high.cloud < 1) high.update(1 / 60, calm);
+    assert.ok(high.altitude > 352, `over the tallest tower at ${high.altitude}`);
+    high.finish(calm);
+    assert.ok(high.t >= RESULTS_AT && high.space === 1 && high.cloud === 0);
+  }
   assert.ok(flightAt(9, true).pitch === flightAt(9).pitch && SKIP_AFTER < RESULTS_AT);
 });

@@ -215,6 +215,13 @@ if (part === 'launch') {
   ok('after a restart too, and once begun a wrong key is a miss', s.index === 1 && s.duds === 1);
   const watch = await p.evaluate(() => window.__watch);
   ok('one ship in range at most', watch.maxInRange === 1 && watch.past === 0, `${watch.frames} frames`);
+  await p.reload();
+  await p.waitForFunction(() => window.__sky);
+  await p.focus('[data-do=start]');
+  await p.keyboard.down('Space'); await p.keyboard.press(codes[0]); await p.keyboard.up('Space'); await p.keyboard.press(codes[1]);
+  await frames(p, 30);
+  s = await state(p);
+  ok('launched from the button, a letter typed before space is released still counts', s.index === 2 && s.duds === 0, `ship ${s.index}`);
   ok('no browser errors', !p.errors.length, p.errors.slice(0, 3).join(' | '));
 }
 
@@ -300,9 +307,16 @@ if (part === 'finish') {
   });
   ok('the sky keeps to the horizon as the nose lifts', horizon.off < 0.02 && horizon.tilt < -0.1 && horizon.up > 20, JSON.stringify(horizon));
   await shot(p, 'climb');
+  await p.keyboard.press('Escape');
+  const held = await p.evaluate(() => window.__sky.ascent.t);
+  await p.waitForTimeout(400);
+  ok('escape holds the flight', (await state(p)).paused && (await p.evaluate(() => window.__sky.ascent.t)) === held);
+  await p.keyboard.press('Enter');
   await until(p, { results: true });
+  await p.keyboard.press('Enter');
+  ok('an enter just as the results appear does not throw them away', (await state(p)).results);
   ok('results come after the flight', (await p.evaluate(() => window.__sky.ascent.t)) > 6);
-  await p.waitForTimeout(500);
+  await p.waitForTimeout(900);
   await shot(p, 'results');
   await p.keyboard.press('Space');
   ok('space does not leave the results', (await state(p)).results);
@@ -316,7 +330,10 @@ if (part === 'finish') {
   await until(p, { phase: 'done' });
   await p.waitForFunction(() => window.__sky.ascent.t > 2.1);
   await p.keyboard.press('Enter');
-  ok('enter skips to the results once under way', (await state(p)).results);
+  await p.keyboard.press('Enter');
+  s = await p.evaluate(() => ({ results: JSON.parse(window.render_game_to_text()).results, space: window.__sky.ascent.space }));
+  ok('enter skips to the results once under way, and a second one leaves them up', s.results && s.space === 1);
+  await p.waitForTimeout(900);
   await p.keyboard.press('Enter');
   await until(p, { inRange: true });
   s = await state(p);
