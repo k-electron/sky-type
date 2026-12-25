@@ -62,8 +62,9 @@ void main() {
 const hullFrag = /* glsl */ `
 #ifdef WRECK
 varying float vHeat; varying float vCut; varying float vLeft;
+uniform vec4 uNext; uniform float uNear;
 #endif
-uniform vec3 uHue; uniform float uLegend, uGhost, uFar, uFade, uDock, uTime, uSeed; uniform vec2 uSize;
+uniform vec3 uHue; uniform float uFlare, uLegend, uGhost, uFar, uFade, uDock, uTime, uSeed; uniform vec2 uSize;
 varying vec3 vN; varying vec3 vP; varying vec3 vW; varying float vM;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1)) + uSeed) * 43758.5453); }
 float sq(float x) { return x * x; }
@@ -82,7 +83,7 @@ void main() {
   float rim = pow(max(0., 1. - abs(dot(n, v))), 2.5); // MSAA extrapolates varyings: never pow() a negative
   hull += uHue * rim * .3;
   float big = step(3., uSize.x / uSize.y); // the carrier has plenty of plate already
-  hull *= mix(1.5, 1.15, uDock); // docked, the plate drops back so the trim and the legend read
+  hull *= mix(1.5, mix(3.2, 1.15, uLegend), uDock); // docked, the plate drops back so the trim and the legend read; with no legend it lights up to say it is in range
   // a few pixels wide, the ship must still say which finger it wants
   hull += uHue * uFar * mix(.55, .3, big);
 
@@ -105,11 +106,19 @@ void main() {
   float torn = smoothstep(.35, 1., vCut) * vLeft;
   float shade = .35 + .65 * pow(max(dot(n, normalize(vec3(.35, .75, .55))), 0.), 1.5); // tumbling, each face catches the light in turn
   col = col * (.5 + .9 * vLeft) + uHue * .5 * shade * shade * vLeft + mix(uHue, vec3(1.), .25 + .5 * vHeat) * (vHeat * mix(.85, .20, big) * (.6 + .4 * shade) + torn * .8);
+  // dead metal goes darker than any living ship, sooner where there is a lot of it
+  col *= mix(mix(.62, .34, big), 1., smoothstep(0., mix(.35, .55, big), vHeat));
 #endif
+  col += mix(uHue, vec3(1.), .5) * uFlare * (vM < .5 || vM > 2.5 ? .55 : 1.1);
   // a waiting carrier is only its light lines, so the home row stays clear behind it
   float solid = mix(1., vM < .5 || vM > 2.5 ? .07 : .30, uGhost);
+#ifdef WRECK
+  // wreckage gives way round the ship coming in next, so it is never lost among the pieces
+  vec2 away = max(abs(vW.xy * RANGE / -vW.z - uNext.xy) - uNext.zw * .5, 0.);
+  solid *= mix(1., .06 + .94 * smoothstep(.05, 1.1, length(away) / uSize.y), uNear);
+#endif
   gl_FragColor = vec4(col, uFade * solid);
-}`;
+}`.replaceAll('RANGE', RANGE.toFixed(1));
 
 // Ribbons lie along the line of travel, edge-on to the radius, so in perspective they
 // are straight lines into the vanishing point. x,y,near,far describe the lane.
@@ -141,7 +150,7 @@ export function createFleet({ scene }) {
   scene.add(root);
 
   const hullMat = new THREE.ShaderMaterial({ vertexShader: hullVert, fragmentShader: hullFrag, transparent: true, side: THREE.DoubleSide,
-    uniforms: { uLegend: { value: 1 }, uHue: { value: null }, uFar: { value: 0 }, uFade: { value: 1 }, uGhost: { value: 0 }, uDock: { value: 0 }, uTime: { value: 0 }, uSeed: { value: 0 }, uSize: { value: null }, uTurn: { value: null } } });
+    uniforms: { uFlare: { value: 0 }, uLegend: { value: 1 }, uHue: { value: null }, uFar: { value: 0 }, uFade: { value: 1 }, uGhost: { value: 0 }, uDock: { value: 0 }, uTime: { value: 0 }, uSeed: { value: 0 }, uSize: { value: null }, uTurn: { value: null } } });
   const laneMat = new THREE.ShaderMaterial({ vertexShader: laneVert, fragmentShader: laneFrag, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
     uniforms: { uHue: { value: null }, uAt: { value: null }, uNear: { value: RANGE }, uLong: { value: 40 }, uWide: { value: 0.05 }, uPower: { value: 0 }, uTime: { value: 0 }, uTrail: { value: 0 } } });
 
@@ -170,17 +179,18 @@ export function createFleet({ scene }) {
     mesh.renderOrder = 12;
     mesh.visible = false;
     root.add(mesh);
-    return { i: -1, mesh, u: mat.uniforms, trail: ribbon(11), seen: false, dock: 0 };
+    return { i: -1, mesh, u: mat.uniforms, trail: ribbon(11), seen: false, dock: 0, flare: 0 };
   });
   const lanes = [ribbon(10), ribbon(10)];
 
   const S = new THREE.Matrix4(), R = new THREE.Matrix4(), M = new THREE.Matrix4(), E = new THREE.Euler();
+  const next = { uNext: { value: new THREE.Vector4(0, -99, 1, 1) }, uNear: { value: 0 } }; // the ship coming in, for the wrecks to clear
   // Ships that have been hit. Each kill takes the oldest wreck, so a flurry never runs out.
   const wreckMat = new THREE.ShaderMaterial({ vertexShader: wreckVert, fragmentShader: hullFrag, defines: { WRECK: 1 }, transparent: true, side: THREE.DoubleSide,
     uniforms: { ...THREE.UniformsUtils.clone(hullMat.uniforms), uAt: { value: null }, uPush: { value: null }, uAge: { value: 0 }, uLife: { value: 1 }, uForce: { value: 1 }, uSpread: { value: 0 } } });
   const wrecks = Array.from({ length: WRECKS }, () => {
     const mat = wreckMat.clone();
-    Object.assign(mat.uniforms, { uHue: { value: new THREE.Color() }, uSize: { value: new THREE.Vector2(1, 1) }, uAt: { value: new THREE.Vector3() }, uPush: { value: new THREE.Vector3() } });
+    Object.assign(mat.uniforms, next, { uHue: { value: new THREE.Color() }, uSize: { value: new THREE.Vector2(1, 1) }, uAt: { value: new THREE.Vector3() }, uPush: { value: new THREE.Vector3() } });
     const mesh = new THREE.Mesh(hulls.small[0].wreck, mat);
     mesh.frustumCulled = false;
     mesh.renderOrder = 11.5; // before the living, which are drawn over it
@@ -205,7 +215,7 @@ export function createFleet({ scene }) {
     const s = slotOf(-1);
     if (!s) return null;
     s.i = ship.i;
-    s.dock = 0;
+    s.dock = s.flare = 0;
     s.mesh.geometry = hullOf(ship).whole;
     s.shown = null;
     s.u.uSeed.value = seedOf(ship.i);
@@ -238,7 +248,10 @@ export function createFleet({ scene }) {
     s.mesh.matrix.copy(M);
     s.mesh.matrixWorldNeedsUpdate = true;
 
+    if (ship.inRange && s.dock === 0) s.flare = 1;
+    s.flare *= Math.exp(-dt / 0.13);
     s.dock = ship.inRange ? Math.min(1, s.dock + dt / 0.08) : 0;
+    s.u.uFlare.value = s.flare * (1 - legend); // the key's own brackets say it is in range, until they are gone
     s.u.uSize.value.set(w, h);
     s.u.uTurn.value.set(pitch, yaw, roll);
     s.u.uTime.value = calm ? t * 0.35 : t;
@@ -303,7 +316,9 @@ export function createFleet({ scene }) {
         if (!k.mesh.visible) continue;
         k.u.uAge.value = k.age; // the first frame shows it whole and white-hot
         k.u.uTime.value = t;
-        dye(k.u.uHue.value, s?.paint?.(k.color) ?? k.color); // a level can drain the colour while they fall
+        // a level can drain the colour while they fall
+        const hue = dye(k.u.uHue.value, s?.paint?.(k.color) ?? k.color), top = Math.max(hue.r, hue.g, hue.b);
+        hue.multiplyScalar(0.6 + 0.4 * (1 - Math.min(hue.r, hue.g, hue.b) / top)); // grey lights all three channels, so it needs less to look as hot
         k.age += dt;
       }
       for (const slot of slots) slot.seen = false;
@@ -313,9 +328,11 @@ export function createFleet({ scene }) {
         const slot = slotOf(ship.i) ?? claim(ship);
         if (slot) place(slot, ship, dt, t, s?.calm, s?.legend ?? 1);
       }
-      const near = ships[0], next = ships[1];
+      const near = ships[0], after = ships[1];
+      if (near) next.uNext.value.set(near.x, near.y, near.w, near.h);
+      next.uNear.value = near ? THREE.MathUtils.clamp(1.6 - 1.6 * near.ahead, 0, 1) : 0;
       lane(lanes[0], near, near ? 0.5 * Math.max(0, 1 - Math.max(0, near.ahead - 1) / 3) : 0, t);
-      lane(lanes[1], next, next ? 0.17 * Math.max(0, 1 - Math.max(0, next.ahead - 1) / 3) : 0, t);
+      lane(lanes[1], after, after ? 0.17 * Math.max(0, 1 - Math.max(0, after.ahead - 1) / 3) : 0, t);
     },
     resize() {}, // sizes arrive with every ship, every frame
     vertices(i) {
