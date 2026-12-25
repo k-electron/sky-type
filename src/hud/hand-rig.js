@@ -41,9 +41,11 @@ function bend(bones, reach) {
 
 function solveFinger({ bones }, knuckle, tip) {
   let [bx, by] = knuckle;
-  const dx = tip[0] - bx, dy = tip[1] - by, flat = Math.hypot(dx, dy) || 1e-6, ux = dx / flat, uy = dy / flat;
   // out of reach, or folded too tight: the hand moves, the fingertip stays on its key
   const longest = Math.sqrt(((bones[0] + bones[1] + bones[2]) * 0.985) ** 2 - LIFT * LIFT);
+  const side = tip[0] - bx, short = Math.hypot(side, tip[1] - by) - longest;
+  if (short > 0 && Math.abs(side) < longest * 0.8) by = tip[1] + Math.sqrt(longest * longest - side * side); // forwards, not sideways
+  const dx = tip[0] - bx, dy = tip[1] - by, flat = Math.hypot(dx, dy) || 1e-6, ux = dx / flat, uy = dy / flat;
   const span = clamp(flat, 1.45, longest);
   bx = tip[0] - ux * span; by = tip[1] - uy * span;
   const a = bend(bones, Math.hypot(span, LIFT));
@@ -82,11 +84,11 @@ export function solveHand(hand, tips, rests) {
   const t = tips.map(flip), rest = rests.map(flip);
   const off = t.map((p, i) => [p[0] - rest[i][0], p[1] - rest[i][1]]);
   // the whole hand drifts a little towards the reach
-  const drift = [0, 1].map((n) => off.slice(0, 4).reduce((sum, o) => sum + o[n], 0) * 0.12);
+  const drift = [0.06, 0.12].map((k, n) => off.slice(0, 4).reduce((sum, o) => sum + o[n], 0) * k);
   const fingers = FINGERS.map((name, i) => {
     if (name === 'thumb') return solveThumb([drift[0] + off[i][0] * 0.8, drift[1] * 0.3 + off[i][1] * 0.8], t[i]);
     const { knuckle } = HAND[name]; // a reaching finger swings from its knuckle, and brings it along a little
-    return solveFinger(HAND[name], [knuckle[0] + drift[0] + off[i][0] * 0.08, knuckle[1] + drift[1] + off[i][1] * (off[i][1] > 0 ? 0.55 : 0.3)], t[i]); // and the hand backs off for the bottom row
+    return solveFinger(HAND[name], [knuckle[0] + drift[0] + off[i][0] * 0.04, knuckle[1] + drift[1] + off[i][1] * (off[i][1] > 0 ? 0.55 : 0.3)], t[i]); // and the hand backs off for the bottom row
   });
   const mirror = ([x, y]) => (hand === 'L' ? [x, y] : [-x, y]);
   return {

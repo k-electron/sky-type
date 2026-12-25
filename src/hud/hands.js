@@ -147,7 +147,7 @@ void main() {
       hold = min(hold, patchOf(vP, k, mix(k, uJoint[j * 4 + 1], .42), mix(n, uJoint[j * 4 + 5], .42), n, .10));
       hold = min(hold, patchOf(vP, k, n, uWrist + (n - uJoint[4]) * .6, uWrist + (k - uJoint[4]) * .6, .10));
       // two fingers pressed together share one line, down to the web
-      if (j == i) touch = max(touch, stroke(seam[j]) * (1. - smoothstep(0., 1.5 / uU, max(f[j], f[j + 1]))) * smoothstep(-.40, .05, hold));
+      if (j == i) touch = max(touch, stroke(seam[j]) * (1. - smoothstep(0., 1.5 / uU, max(f[j], f[j + 1]))) * smoothstep(.12, .50, dot(vP - k, uJoint[j * 4 + 1] - k) / dot(uJoint[j * 4 + 1] - k, uJoint[j * 4 + 1] - k)));
     }
     top = min(top, smin(f[i], hold, .34));
   }
@@ -207,7 +207,7 @@ export function createHands() {
     mesh.frustumCulled = false;
     mesh.renderOrder = 5;
     group.add(mesh);
-    return { hand, fingers, rests: FINGERS.map((f) => restTip(hand, f)), u: uniforms, mesh };
+    return { hand, fingers, rests: FINGERS.map((f) => restTip(hand, f)), u: uniforms, mesh, tuck: 0 };
   });
 
   let floor = 6;
@@ -232,7 +232,8 @@ export function createHands() {
         // and shifts over with the hand when it reaches inwards.
         const side = s.hand === 'L' ? 1 : -1, index = s.fingers[3].tip, rest = s.rests[3];
         const across = Math.max(0, (index[0] - rest[0]) * side);
-        const tuck = Math.max(0, index[1] - rest[1]) * (0.35 + 1.2 * Math.min(1, across / 1.5) ** 2);
+        const aim = Math.max(0, index[1] - rest[1]) * (0.35 + 1.2 * Math.min(1, across / 1.5) ** 2);
+        const tuck = (s.tuck += (aim - s.tuck) * (1 - Math.exp(-dt / 0.08))); // unhurried, so it never shoots back up
         // It also gives way to the other hand's index, which comes right over to it for B.
         const [ox, oy] = sides[1 - n].fingers[3].tip, over = Math.min(1, Math.max(0, oy - rest[1]));
         const yields = 0.55 * over * Math.max(0, (side > 0 ? 2 * MID - ox : ox) - 6.15);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createPose, fingerFor, restTip } from '../src/hud/hands.js';
+import { createHands, createPose, fingerFor, restTip } from '../src/hud/hands.js';
 import { FINGERS, girth, solveHand } from '../src/hud/hand-rig.js';
 import { KEYS, KEY, BOARD_W, computeLayout, keyInWorld, worldPerPx, RANGE } from '../src/layout.js';
 import { LEVEL, buildSequence } from '../src/level.js';
@@ -254,4 +254,29 @@ test('hand rig: at rest the thumb stands clear of the hand all the way down the 
     const gap = xAt(thumb, y) - xAt(palm, y) - girth('thumb')[1] - girth('index')[0];
     assert.ok(gap > 0.05, `gap ${gap} at ${y}`); // widest half-widths, so the drawn gap is larger
   }
+});
+
+test('hands: the gap beside the thumb stays open down the whole screen while the index reaches', () => {
+  const hands = createHands(), W = (v) => [v.x, v.y];
+  hands.resize({ height: 720, u: 58.2, board: { left: 204, top: 397 } });
+  const limb = (p, a, b, ra, rb) => { // the shader's own shape for one bone, at its widest
+    const d = [b[0] - a[0], b[1] - a[1]], t = Math.min(1, Math.max(0, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (d[0] ** 2 + d[1] ** 2)));
+    return gap(p, [a[0] + d[0] * t, a[1] + d[1] * t]) - (ra + (rb - ra) * t * t * (3 - 2 * t));
+  };
+  // B is left out: there the index crosses the thumb's place, and the thumb drops out of sight
+  'KeyF KeyG KeyR KeyT KeyV KeyJ KeyH KeyU KeyY KeyN KeyM'.split(' ').forEach((code, id) => {
+    const { hand, finger } = KEY[code], way = hand === 'L' ? 1 : -1;
+    for (let i = 0; i < 90; i++) hands.update(1 / 60, { job: { id, code, hand, finger }, nearness: Math.min(1, i / 20) });
+    const u = hands.group.children[hand === 'L' ? 0 : 1].material.uniforms, J = u.uJoint.value.map(W), R = u.uR.value.map((v) => v.toArray()), wrist = W(u.uWrist.value);
+    const palm = [wrist[0] + (J[12][0] - J[4][0]) * 0.6, wrist[1] + (J[12][1] - J[4][1]) * 0.6];
+    for (let y = 4.7; y < 5.55; y += 0.1) {
+      let open = 0;
+      for (let n = 0; n < 400; n++) {
+        const p = [J[12][0] + way * n * 0.005, y];
+        if (Math.min(...[0, 1, 2].map((j) => limb(p, J[16 + j], J[17 + j], R[4][j], R[4][j + 1]))) < 0) break;
+        if (Math.min(limb(p, J[12], palm, R[3][0], 0.62), ...[0, 1, 2].map((j) => limb(p, J[12 + j], J[13 + j], R[3][j], R[3][j + 1]))) > 0) open += 0.005;
+      }
+      assert.ok(open > 0.1, `${code}: ${open.toFixed(2)} open at ${y.toFixed(1)}`);
+    }
+  });
 });
