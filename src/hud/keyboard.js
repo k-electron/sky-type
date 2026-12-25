@@ -32,20 +32,20 @@ void main() {
   hue = mix(hue, vHeat.rgb, step(.01, vHeat.a));
 
   float line = 1. - smoothstep(.55, 1.55, abs(d + 1.));
-  float edge = line * (.42 + .35 * near + 1. * max(target, max(press, err)) + .4 * vHeat.a);
+  float edge = line * (.30 + .42 * near + 1. * max(target, max(press, err)) + .4 * vHeat.a);
 
-  // glass: dark enough to read legends over city lights, clear once a ship sits behind it
-  float glass = inside * mix(mix(.42, .85, smoothstep(0., .3, err)), .10, target) ;
-  vec3 col = vec3(.012, .016, .05) * glass;
+  // At rest a key is an outline and a letter, so the ships behind it are the brightest thing there.
+  // glass: just enough to settle the city behind the legends, clear once a ship sits behind it
+  float glass = inside * mix(mix(.20, .85, smoothstep(0., .3, err)), .08, target);
+  vec3 col = vec3(.016, .021, .030) * glass;
   float a = glass;
 
-  float scan = .5 + .5 * sin(vScreen.y * 2.1);
-  float fill = inside * (.055 + .05 * scan + .10 * near * (1. - target) + .5 * press + .5 * err + .42 * vHeat.a);
+  float fill = inside * (.022 + .10 * near * (1. - target) + .5 * press + .5 * err + .42 * vHeat.a);
   col += hue * fill; a += fill * .5;
 
   col += hue * edge; a += edge * .8;
 
-  float glow = exp(-max(d, 0.) * .32) * (1. - inside) * (.05 + .16 * near + .55 * target + .9 * press + .9 * err);
+  float glow = exp(-max(d, 0.) * .32) * (1. - inside) * (.015 + .16 * near + .55 * target + .9 * press + .9 * err);
   col += hue * glow; a += glow * .3;
 
   // lock-on brackets hug the outside of the cap so they never hide the ship
@@ -61,10 +61,11 @@ void main() {
   vec2 uv = (vP / (vHalf * 2.) + .5);
   if (uv.x > 0. && uv.x < 1. && uv.y > 0. && uv.y < 1.) {
     vec4 g = texture2D(uAtlas, mix(vUv4.xy, vUv4.zw, uv));
-    float halo = g.g * (.35 + .6 * target);
+    float halo = g.g * (.22 + .7 * target);
     col = mix(col, vec3(0.), halo); a = mix(a, 1., halo * .8);
-    float ink = g.r;
-    vec3 inkCol = mix(mix(hue, vec3(1.), .62), vec3(1.), max(target, press)) * (.82 + .18 * max(target, near));
+    float lift = max(max(target, near), max(press, max(err, step(.01, vHeat.a))));
+    float ink = g.r * mix(.66, 1., lift);
+    vec3 inkCol = mix(mix(hue, vec3(1.), .55), vec3(1.), max(target, press));
     col = mix(col, inkCol, ink); a = max(a, ink);
   }
 
@@ -73,9 +74,9 @@ void main() {
 }`;
 
 export async function createKeyboardHud({ canvas }) {
-  const font = '"Chakra Petch"';
-  const symbols = '"Share Tech Mono"'; // Chakra's ( looks like [ and its * like a dot
-  await Promise.all([document.fonts.load(`600 20px ${font}`), document.fonts.load(`500 12px ${font}`), document.fonts.load(`20px ${symbols}`)]).catch(() => {});
+  const font = '"Saira"';
+  const symbols = '"Geist Mono"'; // clearer brackets and asterisk at this size
+  await Promise.all([document.fonts.load(`500 20px ${font}`), document.fonts.load(`500 12px ${font}`), document.fonts.load(`20px ${symbols}`)]).catch(() => {});
 
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: false, premultipliedAlpha: true });
   renderer.setClearColor(0, 0);
@@ -123,7 +124,7 @@ export async function createKeyboardHud({ canvas }) {
     g.globalCompositeOperation = 'lighter';
     g.textBaseline = 'middle';
     const u = layout.u;
-    const glyph = (text, x, y, size, align, weight = 600, face = font) => {
+    const glyph = (text, x, y, size, align, weight = 500, face = font) => {
       g.font = `${weight} ${size}px ${face}`;
       g.textAlign = align;
       g.lineJoin = 'round';
@@ -140,7 +141,7 @@ export async function createKeyboardHud({ canvas }) {
       } else if (k.shifted) {
         const digit = k.row < 2; // tall glyphs need the smaller size to clear the one above
         glyph(k.shifted, r.left + u * 0.15, r.top + u * 0.27, u * 0.33, 'left', 400, symbols);
-        glyph(k.label, r.left + u * 0.16, r.top + u * (digit ? 0.66 : 0.64), u * (digit ? 0.36 : 0.46), 'left', digit ? 600 : 700);
+        glyph(k.label, r.left + u * 0.16, r.top + u * (digit ? 0.66 : 0.64), u * (digit ? 0.36 : 0.46), 'left', digit ? 500 : 600);
       } else if (k.label) {
         glyph(k.label, r.left + u * 0.16, r.top + u * 0.34, u * 0.42, 'left');
       }

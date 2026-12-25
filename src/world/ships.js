@@ -43,7 +43,7 @@ void main() {
   float rim = pow(max(0., 1. - abs(dot(n, v))), 2.5); // MSAA extrapolates varyings: never pow() a negative
   hull += uHue * rim * .3;
   float big = step(3., uSize.x / uSize.y); // the carrier has plenty of plate already
-  hull *= mix(1.5, .8, uDock); // docked, the plate drops back so the trim and the legend read
+  hull *= mix(1.5, 1.15, uDock); // docked, the plate drops back so the trim and the legend read
   // a few pixels wide, the ship must still say which finger it wants
   hull += uHue * uFar * mix(.55, .3, big);
 
@@ -174,7 +174,7 @@ export function createFleet({ scene }) {
     const fade = 1 - THREE.MathUtils.smoothstep(ahead, FARTHEST - 0.9, FARTHEST);
     // Waiting its turn, the carrier spans half a row of keys someone may be hunting through: ghost it.
     const waiting = w > h * 3 ? THREE.MathUtils.smoothstep(ahead, 0.05, 0.45) * (1 - THREE.MathUtils.smoothstep(ahead, 1.2, 2)) : 0;
-    s.u.uFade.value = fade * (1 - 0.55 * waiting);
+    s.u.uFade.value = fade * (1 - 0.68 * waiting);
     s.mesh.visible = true;
 
     const tr = s.trail.material.uniforms;

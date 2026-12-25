@@ -1,7 +1,7 @@
-import '@fontsource/chakra-petch/latin-500.css';
-import '@fontsource/chakra-petch/latin-600.css';
-import '@fontsource/chakra-petch/latin-700.css';
-import '@fontsource/share-tech-mono/latin-400.css';
+import '@fontsource/saira/latin-300.css';
+import '@fontsource/saira/latin-500.css';
+import '@fontsource/saira/latin-600.css';
+import '@fontsource/geist-mono/latin-400.css';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -29,11 +29,11 @@ let layout = computeLayout(innerWidth, innerHeight);
 const renderer = new THREE.WebGLRenderer({ canvas: document.querySelector('#world'), antialias: false, powerPreference: 'high-performance' });
 renderer.toneMapping = THREE.NeutralToneMapping; // keeps hues true, so a ship matches its key
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x05030f);
+scene.background = new THREE.Color(0x05070a);
 const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 4000); // never moves: ships are aligned to it
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.75, 0.55, 0.72);
+const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.5, 0.5, 0.8);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
@@ -114,7 +114,7 @@ function showResults() {
   const wpm = run.wpm;
   const slow = run.slowKeys();
   const heat = Object.fromEntries(Object.keys(KEY).map((c) => [c, [0x4a5878, 0.02]])); // keys the level never used
-  for (const code of Object.keys(run.perKey)) heat[code] = [0x22e6ff, 0.22];
+  for (const code of Object.keys(run.perKey)) heat[code] = [0xb4c2ce, 0.16];
   slow.forEach((code, i) => { heat[code] = [0xff4030, 1 - i * 0.15]; });
   keyboard.setHeat(heat);
   best = loadBest() ?? best; // another tab may have flown since

@@ -25,21 +25,28 @@ float quiet(vec2 q) {
   return max(low, side);
 }
 
+// The city is close to neutral on purpose. Saturated colour belongs to keys, ships and lasers.
+const vec3 PALE = vec3(.62, .74, .86);
+const vec3 WARM = vec3(.92, .76, .58);
+
+/** Breaks up banding in the long dark gradients. */
+vec3 grain(vec3 c) { return c * (1. + .10 * (hash2(gl_FragCoord.xy * .71 + fract(uTime) * 7.) - .5)); }
+
 vec3 haze(vec2 q) {
   float r = length(q * vec2(.72, 1.));
-  vec3 c = mix(vec3(.0065, .0055, .024), vec3(.034, .012, .082), exp(-r * 2.1));
-  // city glow over the end of the street, sitting mostly above the vanishing point
-  vec2 g = q - vec2(0., .035);
-  float glow = exp(-dot(g * vec2(1.5, 2.6), g * vec2(1.5, 2.6)) * 5.);
-  c += vec3(.165, .022, .150) * glow * mix(.20, 1., smoothstep(-.03, .10, q.y)) * (.85 + .55 * uHeat);
-  c += vec3(.012, .016, .070) * exp(-abs(q.y - .12) * 4.5);
-  // dawn: gold at the sun, rose above it, indigo overhead and out at the sides
+  vec3 c = mix(vec3(.016, .018, .029), vec3(.068, .080, .114), exp(-r * 1.35));
+  // light trapped in the mist at the end of the street, mostly above the vanishing point
+  vec2 g = (q - vec2(0., .10)) * vec2(1.05, 1.9);
+  float glow = exp(-dot(g, g) * 4.2);
+  c += vec3(.180, .203, .234) * glow * mix(.22, 1., smoothstep(-.06, .16, q.y)) * (.80 + .45 * uHeat);
+  c += vec3(.012, .016, .021) * exp(-abs(q.y - .06) * 3.6);
+  // dawn: soft gold at the sun, rose-grey above it, slate overhead and out at the sides
   vec2 sq = q - SUN;
   float far = length(sq * vec2(.72, 1.));
-  vec3 d = mix(vec3(.80, .27, .10), vec3(.34, .075, .20), smoothstep(.05, .55, far));
-  d = mix(d, vec3(.055, .035, .15), smoothstep(.40, 1.25, far));
-  d += vec3(.95, .42, .14) * exp(-far * far * 11.);
-  d *= mix(.12, 1., smoothstep(-.42, .10, q.y));
+  vec3 d = mix(vec3(.72, .36, .17), vec3(.27, .15, .15), smoothstep(.05, .60, far));
+  d = mix(d, vec3(.055, .062, .088), smoothstep(.40, 1.25, far));
+  d += vec3(.80, .46, .20) * exp(-far * far * 9.);
+  d *= mix(.14, 1., smoothstep(-.42, .10, q.y));
   return mix(c, d, uDawn * .9);
 }
 `;

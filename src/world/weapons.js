@@ -240,7 +240,7 @@ export function createWeapons({ scene, layout: first }) {
     const z = last ? -30 : -rnd(44, 28);
     const halfH = worldPerPx(layout, -z) * layout.height * 0.5;
     const halfW = (halfH * layout.width) / layout.height;
-    const x = last ? 0 : ((n % 2 ? 1 : -1) * rnd(0.78, 0.18)) * halfW;
+    const x = last ? 0 : ((n % 2 ? 1 : -1) * rnd(0.6, 0.16)) * halfW;
     const up = worldPerPx(layout, -z) * layout.vanish.y; // sky above the vanishing point
     const y = last ? up * 0.42 : rnd(0.78, 0.2) * up;
     const size = halfH * (last ? 0.5 : rnd(0.26, 0.15)) * (calm ? 0.7 : 1);
