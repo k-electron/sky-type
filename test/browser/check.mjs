@@ -66,6 +66,15 @@ const overlap = (p) => p.evaluate(() => {
   return { code: seq[run.head].code, off: Math.max(Math.abs(b.l - k.left), Math.abs(b.r - k.left - k.w), Math.abs(b.t - k.top), Math.abs(b.b - k.top - k.h)) };
 });
 
+// The lit finger is the one the key's colour asks for, and its tip is inside that key.
+const fingerOnKey = (p) => p.evaluate(() => {
+  const { run, layout, seq, hands, convoy } = window.__sky;
+  const r = layout.rects[seq[run.head].code], lit = hands.tips().reduce((a, b) => (b.glow > a.glow ? b : a));
+  const x = layout.board.left + lit.tip[0] * layout.u, y = layout.board.top + lit.tip[1] * layout.u;
+  const colour = { pinky: 0xff3b8d, ring: 0xff9a3c, middle: 0xb6ff3c, index: 0x22e6ff, thumb: 0xb78bff }[lit.finger];
+  return lit.glow > 0.95 && colour === convoy()[0].color && x > r.left && x < r.left + r.w && y > r.top && y < r.top + r.h;
+});
+
 const frames = (p, n = 2) => p.evaluate((k) => new Promise((r) => { const f = () => (k-- ? requestAnimationFrame(f) : r()); f(); }), n);
 const codesOf = (p) => p.evaluate(() => window.__sky.seq.map((s) => s.code));
 
@@ -90,7 +99,7 @@ if (SIZES[part]) {
   await shot(p, `title-${part}`);
   await p.keyboard.press('Space');
   const codes = await codesOf(p);
-  const worst = {};
+  const worst = {}, astray = [];
   let at = 0;
   const measure = async (i) => {
     await burst(p, codes, at, i, 60);
@@ -98,6 +107,7 @@ if (SIZES[part]) {
     await frames(p);
     const o = await overlap(p);
     worst[o.code] = Math.max(worst[o.code] ?? 0, o.off);
+    if (!(await fingerOnKey(p))) astray.push(o.code);
     at = i;
   };
   await until(p, { index: 0, inRange: true });
@@ -106,6 +116,7 @@ if (SIZES[part]) {
     if (i === 0 || i === 4 || i === 8) await shot(p, `range-${part}-${codes[i]}`);
   }
   const max = Math.max(...Object.values(worst));
+  ok('the right fingertip is on the key', !astray.length, astray.join(' '));
   ok('ship outline matches key', max <= 2, `worst ${max.toFixed(2)}px over ${Object.keys(worst).length} keys`);
   await p.setViewportSize({ width: 1100, height: 760 });
   await frames(p, 4);

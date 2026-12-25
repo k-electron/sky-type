@@ -44,7 +44,7 @@ void main() {
   }
 
   // orbital ring: one hairline over the whole city, fading out at its ends
-  float ringR = length((q - vec2(0., -1.10)) * vec2(.80, 1.));
+  float ringR = length((q - vec2(0., -1.29)) * vec2(.80, 1.));
   c += mix(vec3(.075, .092, .11), vec3(.8, .6, .45), uDawn) * bar(ringR - 1.70, .0012, aa) * exp(-q.x * q.x * 1.6);
 
   // far skyline in two layers of mist, then the tower the pilot is headed for
@@ -52,13 +52,13 @@ void main() {
   for (int i = 0; i < 10; i++) {
     float f = float(i), r = hash1(f + 3.);
     float x = (f - 4.5) * .115 + (r - .5) * .06;
-    float t = blade(q - vec2(x, 0.), .012 + .018 * hash1(f + 9.), .10 + .30 * r * r, aa);
+    float t = blade(q - vec2(x, 0.), .012 + .018 * hash1(f + 9.), .08 + .22 * r * r, aa);
     c = mix(c, mix(mass, c, .72), t * smoothstep(.0, .14, q.y));
   }
-  float spire = blade(q, .030, .62, aa);
+  float spire = blade(q, .026, .44, aa);
   c = mix(c, mix(mass, c, .38), spire * smoothstep(.0, .18, q.y));
   float rise = pow(max(0., .5 + .5 * sin(q.y * 9. - uTime * 1.3)), 8.);
-  c += PALE * bar(q.x, .0009, aa) * step(.05, q.y) * (1. - smoothstep(.45, .62, q.y)) * (.10 + (.14 + .30 * uHeat) * rise + .5 * uDawn);
+  c += PALE * bar(q.x, .0009, aa) * step(.05, q.y) * (1. - smoothstep(.30, .44, q.y)) * (.10 + (.14 + .30 * uHeat) * rise + .5 * uDawn);
 
   gl_FragColor = vec4(grain(c), 1.);
 }`;
@@ -218,7 +218,7 @@ void main() {
   vec2 w = vec2(vW.x, vW.z - uStreet);
   // wet ground: pale light from the mist, smeared towards the viewer
   float smear = noise(vec2(w.x * .10, w.y * .008)) * noise(vec2(w.x * .31 + 9., w.y * .014));
-  vec3 c = vec3(.0030, .0038, .0054) + (vec3(.060, .074, .088) + uEcho * .34) * smoothstep(.14, .62, smear);
+  vec3 c = vec3(.0030, .0038, .0054) + (vec3(.060, .074, .088) + uEcho * .15) * smoothstep(.14, .62, smear);
   // guide lines set into the road, one continuous hairline each
   float lane = abs(fract(w.x / 44. + .5) - .5) * 44., lw = fwidth(w.x);
   c += PALE * (1. - smoothstep(.10, .10 + lw * 1.5, lane)) * min(1., .5 / lw) * (.22 + 1.5 * uHeat * pow(max(0., .5 + .5 * sin(w.y * .030)), 10.)); // on a streak, pulses race in from the horizon

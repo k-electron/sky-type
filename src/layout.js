@@ -59,7 +59,7 @@ export const KEYS = ROWS.flatMap((row, r) => {
 export const KEY = Object.fromEntries(KEYS.map((k) => [k.code, k]));
 
 /** Where the vanishing point sits, as a fraction of the screen height from the top. */
-export const VANISH_Y = 0.41;
+export const VANISH_Y = 0.25;
 
 /** Screen layout in CSS px. */
 export function computeLayout(width, height) {

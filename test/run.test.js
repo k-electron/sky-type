@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createPose, fingerFor, restTip } from '../src/hud/hands.js';
 import { KEYS, KEY, BOARD_W, computeLayout, keyInWorld, worldPerPx, RANGE } from '../src/layout.js';
 import { LEVEL, buildSequence } from '../src/level.js';
 import { Run } from '../src/run.js';
@@ -146,4 +147,30 @@ test('slow keys: jitter is not coaching, a real struggle is', () => {
   assert.deepEqual(type(() => 0.2), []);
   const slow = type((c) => (c === 'KeyP' || c === 'KeyY' ? 0.6 : 0.2));
   assert.deepEqual(slow.slice().sort(), ['KeyP', 'KeyY']);
+});
+
+test('hands: home row at rest, and the right fingertip is on the key when its ship arrives', () => {
+  const seq = buildSequence(LEVEL.lines);
+  const on = (tip, code) => { const k = KEY[code]; return tip[0] > k.x + 0.2 && tip[0] < k.x + k.w - 0.2 && tip[1] > k.y + 0.2 && tip[1] < k.y + 0.8; };
+  const homes = { L: ['KeyA', 'KeyS', 'KeyD', 'KeyF', 'Space'], R: ['Semicolon', 'KeyL', 'KeyK', 'KeyJ', 'Space'] };
+  const names = ['pinky', 'ring', 'middle', 'index', 'thumb'];
+  const pose = createPose();
+  for (const hand of ['L', 'R']) names.forEach((f, i) => assert.ok(on(restTip(hand, f), homes[hand][i])));
+  seq.forEach((s, i) => {
+    const who = fingerFor(seq, i), key = KEY[s.code];
+    assert.equal(who.finger, key.finger);
+    if (key.hand !== 'B') assert.equal(who.hand, key.hand);
+    for (let t = 0; t <= 4; t++) pose.update(1 / 60, { id: i, code: s.code, ...who }, t / 4); // a fast typist's 80 ms
+    for (const f of pose.all) assert.ok(f.tip.every(Number.isFinite));
+    const f = pose.all.find((x) => x.hand === who.hand && x.finger === who.finger);
+    assert.ok(on(f.tip, s.code), `${s.char} at ${f.tip}`);
+    assert.equal(f.glow, 1);
+  });
+  for (let t = 0; t < 60; t++) pose.update(1 / 60, null, 0);
+  for (const f of pose.all) assert.ok(Math.hypot(f.tip[0] - restTip(f.hand, f.finger)[0], f.tip[1] - restTip(f.hand, f.finger)[1]) < 0.01 && f.glow < 0.01);
+});
+
+test('hands: a space goes to the thumb of the hand that did not just type', () => {
+  const seq = buildSequence(['a j k']);
+  assert.deepEqual([1, 3].map((i) => fingerFor(seq, i)), [{ hand: 'R', finger: 'thumb' }, { hand: 'L', finger: 'thumb' }]);
 });

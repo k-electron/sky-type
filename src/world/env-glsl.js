@@ -7,7 +7,7 @@ precision highp float;
 uniform float uAspect, uAxis, uTime, uSpeed, uHeat, uDawn;
 uniform vec3 uEcho; // light left in the mist by the last hits
 varying vec4 vClip;
-const vec2 SUN = vec2(0., .32);
+const vec2 SUN = vec2(0., .21);
 
 float hash1(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
 float hash2(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -21,7 +21,7 @@ vec2 screenPos() { return (vClip.xy / vClip.w - vec2(0., uAxis)) * vec2(uAspect,
 
 /** Keeps everything behind the keyboard and around the tiny far ships quiet. */
 float quiet(vec2 q) {
-  float low = mix(.26, 1., smoothstep(-.10, .20, q.y));
+  float low = mix(.26, 1., smoothstep(-.62, .06, q.y));
   float side = .62 * smoothstep(uAspect * .74, uAspect * .98, abs(q.x));
   return max(low, side);
 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { KEYS } from '../layout.js';
+import { createHands } from './hands.js';
 
 // The holographic keyboard. Drawn in its own canvas above the world at full pixel
 // density, so bloom never touches the legends. 1 unit = 1 CSS px, y down.
@@ -109,6 +110,8 @@ export async function createKeyboardHud({ canvas }) {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
   scene.add(mesh);
+  const hands = createHands();
+  scene.add(hands.group);
 
   const live = KEYS.map(() => ({ press: 0, target: 0, near: 0, err: 0 }));
   const index = Object.fromEntries(KEYS.map((k, i) => [k.code, i]));
@@ -165,7 +168,7 @@ export async function createKeyboardHud({ canvas }) {
   }
 
   const hud = {
-    renderer,
+    renderer, hands,
     resize(layout) {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       renderer.setPixelRatio(dpr);
@@ -177,6 +180,7 @@ export async function createKeyboardHud({ canvas }) {
       KEYS.forEach((k, i) => { const r = layout.rects[k.code]; rect.setXYZW(i, r.cx, r.cy, r.w, r.h); });
       rect.needsUpdate = true;
       drawAtlas(layout, dpr);
+      hands.resize(layout);
     },
     press(code) { const l = live[index[code]]; if (l) l.press = 1; },
     wrong(code) { const l = live[index[code]]; if (l) l.err = 1; },
@@ -189,7 +193,7 @@ export async function createKeyboardHud({ canvas }) {
       heat.needsUpdate = true;
     },
     /** targetCode: key whose ship is in range. nearCode: key of the ship on its way in. */
-    update(dt, t, { targetCode = null, nearCode = null, nearness = 0, boot = 1, dim = 1 }) {
+    update(dt, t, { targetCode = null, nearCode = null, nearness = 0, boot = 1, dim = 1, hands: pose = {} }) {
       live.forEach((l, i) => {
         const code = KEYS[i].code;
         l.press = Math.max(0, l.press - dt / 0.16);
@@ -203,6 +207,7 @@ export async function createKeyboardHud({ canvas }) {
       mat.uniforms.uTime.value = t;
       mat.uniforms.uBoot.value = boot;
       mat.uniforms.uDim.value = dim;
+      hands.update(dt, { nearness, ...pose, show: (pose.show ?? 1) * boot * boot * dim });
       renderer.render(scene, camera);
     },
   };

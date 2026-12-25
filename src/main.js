@@ -12,6 +12,7 @@ import { computeLayout, keyInWorld, depthAt, FOV, KEY } from './layout.js';
 import { LEVEL, buildSequence } from './level.js';
 import { Run } from './run.js';
 import { createKeyboardHud } from './hud/keyboard.js';
+import { fingerFor } from './hud/hands.js';
 import { createOverlay } from './hud/overlay.js';
 import { createEnvironment } from './world/environment.js';
 import { createCockpit } from './world/cockpit.js';
@@ -46,7 +47,7 @@ const audio = createAudio();
 const keyboard = await createKeyboardHud({ canvas: document.querySelector('#hud') });
 
 // ---- game ----
-let run, paused = false, best = loadBest(), shake = 0, lean = 0, doneT = 0, resultsUp = false, boot = 0, speed = 0.3, ghostAt = 0;
+let run, paused = false, best = loadBest(), shake = 0, lean = 0, doneT = 0, resultsUp = false, boot = 0, speed = 0.3, ghostAt = 0, handsShown = 1, teach = 1;
 let calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function loadBest() {
@@ -232,7 +233,14 @@ function stepFrame(dt, wall = dt) {
     dirty = false;
   }
   const head = run.phase === 'playing' || run.phase === 'intro' ? seq[run.head] : null;
+  // Hands leave for the results, where the keyboard is a report. On the title every finger shows its colour.
+  if (!paused) {
+    const k = Math.min(1, dt * 5);
+    handsShown += ((run.phase === 'done' ? 0 : 1) - handsShown) * k;
+    teach += ((run.phase === 'ready' ? 1 : 0) - teach) * k;
+  }
   keyboard.update(paused ? 0 : dt, clock, {
+    hands: { job: head ? { id: run.head, code: head.code, ...fingerFor(seq, run.head) } : null, show: handsShown, glowAll: teach },
     targetCode: run.inRange ? head?.code : null,
     nearCode: head && !run.inRange ? head.code : null,
     nearness: head ? Math.max(0, 1 - (run.head - run.front)) : 0,
@@ -273,5 +281,5 @@ renderer.setAnimationLoop(frame);
 
 if (import.meta.env.DEV) {
   window.render_game_to_text = () => JSON.stringify({ phase: run.phase, index: run.head, inRange: run.inRange, duds: run.duds, streak: run.streak, paused, results: resultsUp, expected: run.expected?.code ?? null });
-  window.__sky = { get run() { return run; }, get layout() { return layout; }, get scale() { return scale; }, camera, scene, renderer, fleet, weapons, seq, convoy, stepFrame, redraw: () => composer.render(0), THREE };
+  window.__sky = { get run() { return run; }, get layout() { return layout; }, get scale() { return scale; }, camera, scene, renderer, fleet, hands: keyboard.hands, weapons, seq, convoy, stepFrame, redraw: () => composer.render(0), THREE };
 }
