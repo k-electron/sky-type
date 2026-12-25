@@ -21,9 +21,9 @@ const SHAPE = {
   thumb: { base: [5.02, 6.05], bow: -0.20, r: [0.50, 0.40, 0.32] },
 };
 const THUMB_REST = [6.12, 4.58];
-const PAD = 0.16; // fingertips land a little below the middle of the cap, clear of the letter
+const PAD = [0.07, 0.16]; // fingertips land a little off the middle of the cap, clear of the letter
 
-const cap = (code) => { const k = KEY[code]; return [k.x + k.w / 2, k.y + 0.5 + PAD]; };
+const cap = (code) => { const k = KEY[code]; return [k.x + k.w / 2 + PAD[0], k.y + 0.5 + PAD[1]]; };
 const flip = ([x, y]) => [2 * MID - x, y];
 
 /** Where a finger rests. */
@@ -50,7 +50,7 @@ export function createPose() {
     return { hand, finger, tip: [...tip], from: [...tip], glow: 0, tap: 0 };
   }));
   const find = ({ hand, finger }) => all.find((f) => f.hand === hand && f.finger === finger);
-  let active = null, job = null;
+  let active = null, job = null, begun = 0;
   return {
     all,
     /** job: { id, code, hand, finger } for the ship to be shot next, or null. nearness: 0 far, 1 in range. */
@@ -60,12 +60,13 @@ export function createPose() {
         job = next;
         active = next ? find(next) : null;
         if (active) active.from = [...active.tip];
+        begun = Math.min(nearness, 0.9); // a ship that crept closer while the last one waited is already part way
       }
       for (const f of all) {
         f.tap = Math.max(0, f.tap - dt / 0.14);
         if (f === active) {
           const to = keyTip(f.hand, f.finger, job.code);
-          const t = Math.min(1, Math.max(0, nearness)), k = t * t * (3 - 2 * t);
+          const t = Math.min(1, Math.max(0, (nearness - begun) / (1 - begun))), k = t * t * (3 - 2 * t);
           f.tip = f.from.map((v, i) => v + (to[i] - v) * k);
           f.glow = Math.max(f.glow, k); // consecutive work for one finger keeps it lit
         } else {
@@ -99,12 +100,18 @@ void main() {
   float t, palm = 9.;
   for (int i = 0; i < 4; i++) palm = smin(palm, cone(vP, uBase[i], uWrist + (uBase[i] - uBase[1]) * .55, uR[i].x + .06, .62, t), .6);
   float d = palm;
-  vec3 wash = vec3(0.); float washA = 0.;
+  vec3 wash = vec3(0.); float washA = 0., last = 9., index_ = 9.;
   for (int i = 0; i < 5; i++) {
     float t1, t2;
     float a = cone(vP, uBase[i], uJoint[i], uR[i].x, uR[i].y, t1), b = cone(vP, uJoint[i], uTip[i], uR[i].y, uR[i].z, t2);
     float f = min(a, b);
-    d = min(d, smin(f, palm, i == 4 ? .8 : .3));
+    d = min(d, smin(f, palm, i == 4 ? .8 : .4));
+    if (i > 0 && i < 4) { // skin between neighbours: rounds the valley, and only near the knuckles
+      float k = .55 * smoothstep(-.95, .05, vP.y - .5 * (uBase[i].y + uBase[i - 1].y));
+      d = min(d, smin(f, last, k + .001));
+    }
+    last = f;
+    if (i == 3) index_ = f;
     // the finger's colour, strongest at the tip and gone by the knuckle
     float along = b < a ? .45 + .55 * t2 : .45 * t1;
     float in_ = 1. - smoothstep(-.05, .02, f);
@@ -124,13 +131,14 @@ void main() {
     q = vec2(dot(q, vec2(-ax.y, ax.x)), dot(q, ax)) / uR[i].z;
     vec2 n = q - vec2(0., .22);
     float nail = pow(pow(abs(n.x) / .56, 3.) + pow(abs(n.y) / .62, 3.), 1. / 3.);
-    marks = max(marks, 1. - smoothstep(.5, 1.5, abs(nail - 1.) * uR[i].z * .58 * uU));
+    float seen = i == 4 ? smoothstep(-.02, .02, index_) : 1.; // the index passes over the thumb
+    marks = max(marks, seen * (1. - smoothstep(.5, 1.5, abs(nail - 1.) * uR[i].z * .58 * uU)));
     vec2 m = vP - uJoint[i];
     m = vec2(dot(m, vec2(-ax.y, ax.x)), dot(m, ax)) / uR[i].y;
-    marks = max(marks, .7 * (1. - smoothstep(.5, 1.5, abs(m.y - .10 + .22 * m.x * m.x) * uR[i].y * uU)) * (1. - smoothstep(.30, .55, abs(m.x))));
+    marks = max(marks, seen * .7 * (1. - smoothstep(.5, 1.5, abs(m.y - .10 + .22 * m.x * m.x) * uR[i].y * uU)) * (1. - smoothstep(.30, .55, abs(m.x))));
   }
   vec3 ink = vec3(.78, .86, .94);
-  float la = line * .22 + marks * inside * .10 + rim * .035;
+  float la = line * .24 + marks * inside * .10 + rim * .035;
   vec3 col = ink * la * fade + wash * .30;
   float alpha = (la + inside * .05) * fade + washA * .20;
   gl_FragColor = vec4(col, clamp(alpha, 0., 1.)) * uShow;
@@ -159,17 +167,16 @@ export function createHands() {
     return { hand, fingers, u: uniforms, mesh, sway: [0, 0] };
   });
 
+  let floor = 6;
   return {
     group,
     tips: () => pose.all.map(({ hand, finger, tip, glow }) => ({ hand, finger, tip: [...tip], glow })),
     resize(layout) {
-      const floor = (layout.height - layout.board.top) / layout.u;
+      floor = (layout.height - layout.board.top) / layout.u;
       for (const s of sides) {
         s.u.uOrigin.value.set(layout.board.left, layout.board.top);
         s.u.uU.value = layout.u;
         s.u.uFloor.value = floor;
-        // reach of every finger on that side, with room for the outline
-        if (s.hand === 'L') s.u.uBox.value.set(-0.4, -0.1, 8.2, floor); else s.u.uBox.value.set(5.3, -0.1, 15.2, floor);
       }
     },
     /** job and nearness as in createPose. glowAll lights every finger, to teach the colours. */
@@ -181,21 +188,30 @@ export function createHands() {
         // the whole hand drifts a little towards the reach
         let dx = 0, dy = 0;
         s.fingers.forEach((f) => { const h = restTip(f.hand, f.finger); dx += (f.tip[0] - h[0]) * 0.2; dy += (f.tip[1] - h[1]) * 0.2; });
+        // The thumb tucks away when the index comes down across it (B, N, V, M).
+        const side = s.hand === 'L' ? 1 : -1, index = s.fingers[3].tip, rest = restTip(s.hand, 'index');
+        const tuck = Math.max(0, index[1] - rest[1]) * (0.35 + 0.65 * Math.min(1, Math.max(0, (index[0] - rest[0]) * side) / 1.5));
+        const box = [99, 99, -99];
         s.fingers.forEach((f, i) => {
-          const shape = SHAPE[f.finger], side = s.hand === 'L' ? 1 : -1;
+          const shape = SHAPE[f.finger];
           let [bx, by] = shape.base;
           if (side < 0) bx = 2 * MID - bx;
           const h = restTip(f.hand, f.finger); // a reaching finger brings its own knuckle along, or it would fold up on itself
           bx += dx + (f.tip[0] - h[0]) * 0.25; by += dy + (f.tip[1] - h[1]) * 0.3;
-          const [tx, ty] = f.tip, len = Math.hypot(tx - bx, ty - by) || 1;
+          let [tx, ty] = f.tip;
+          if (f.finger === 'thumb') { tx += side * 0.40 * tuck; ty += 0.50 * tuck; }
+          const len = Math.hypot(tx - bx, ty - by) || 1;
+          const dip = 0.10 * Math.sin(Math.PI * f.tap); // the small pull of a key press
+          tx += ((bx - tx) / len) * dip; ty += ((by - ty) / len) * dip;
+          box[0] = Math.min(box[0], tx, bx); box[1] = Math.min(box[1], ty); box[2] = Math.max(box[2], tx, bx);
           const bow = shape.bow * side;
           s.u.uBase.value[i].set(bx, by);
           s.u.uTip.value[i].set(tx, ty);
           s.u.uJoint.value[i].set(bx + (tx - bx) * 0.52 + ((ty - by) / len) * bow, by + (ty - by) * 0.52 - ((tx - bx) / len) * bow);
-          s.u.uR.value[i].z = shape.r[2] * (1 - 0.10 * f.tap);
           s.u.uGlow.value[i] = Math.max(f.glow, glowAll);
         });
         s.u.uWrist.value.set((s.hand === 'L' ? 3.75 : 2 * MID - 3.75) + dx, 7.6 + dy);
+        s.u.uBox.value.set(box[0] - 0.6, box[1] - 0.45, box[2] + 0.6, floor); // draw no more than the hand covers
       }
     },
   };

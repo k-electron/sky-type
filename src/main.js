@@ -47,7 +47,7 @@ const audio = createAudio();
 const keyboard = await createKeyboardHud({ canvas: document.querySelector('#hud') });
 
 // ---- game ----
-let run, paused = false, best = loadBest(), shake = 0, lean = 0, doneT = 0, resultsUp = false, boot = 0, speed = 0.3, ghostAt = 0, handsShown = 1, teach = 1;
+let run, paused = false, best = loadBest(), shake = 0, lean = 0, doneT = 0, resultsUp = false, boot = 0, speed = 0.3, ghostAt = 0, handsShown = 1, teach = 0.5;
 let calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function loadBest() {
@@ -237,7 +237,7 @@ function stepFrame(dt, wall = dt) {
   if (!paused) {
     const k = Math.min(1, dt * 5);
     handsShown += ((run.phase === 'done' ? 0 : 1) - handsShown) * k;
-    teach += ((run.phase === 'ready' ? 1 : 0) - teach) * k;
+    teach += ((run.phase === 'ready' ? 0.5 : 0) - teach) * k;
   }
   keyboard.update(paused ? 0 : dt, clock, {
     hands: { job: head ? { id: run.head, code: head.code, ...fingerFor(seq, run.head) } : null, show: handsShown, glowAll: teach },

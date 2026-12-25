@@ -174,3 +174,13 @@ test('hands: a space goes to the thumb of the hand that did not just type', () =
   const seq = buildSequence(['a j k']);
   assert.deepEqual([1, 3].map((i) => fingerFor(seq, i)), [{ hand: 'R', finger: 'thumb' }, { hand: 'L', finger: 'thumb' }]);
 });
+
+test('hands: a ship that has already crept closer does not make the finger jump', () => {
+  const pose = createPose();
+  const f = pose.all.find((x) => x.hand === 'R' && x.finger === 'index'), from = [...f.tip];
+  const job = { id: 1, code: 'KeyY', hand: 'R', finger: 'index' };
+  pose.update(1 / 60, job, 0.24);
+  assert.deepEqual(f.tip, from);
+  pose.update(1 / 60, job, 1);
+  assert.ok(Math.abs(f.tip[0] - (KEY.KeyY.x + 0.5)) < 0.2 && Math.abs(f.tip[1] - (KEY.KeyY.y + 0.5)) < 0.2);
+});
