@@ -10,7 +10,7 @@ const HOME = {
   L: { pinky: 'KeyA', ring: 'KeyS', middle: 'KeyD', index: 'KeyF' },
   R: { pinky: 'Semicolon', ring: 'KeyL', middle: 'KeyK', index: 'KeyJ' },
 };
-const THUMB_REST = [6.26, 4.42];
+const THUMB_REST = [6.20, 4.42];
 const PAD = [0.07, 0.16]; // fingertips land a little off the middle of the cap, clear of the letter
 
 const cap = (code) => { const k = KEY[code]; return [k.x + k.w / 2 + PAD[0], k.y + 0.5 + PAD[1]]; };
@@ -96,7 +96,7 @@ float patchOf(vec2 p, vec2 a, vec2 b, vec2 c, vec2 d, float r) {
   return far - r;
 }
 // a line of one weight in true pixels, just inside the edge
-float hair(float d) { float s = max(length(vec2(dFdx(d), dFdy(d))), .35 / uU); return 1. - smoothstep(.45, 1.35, abs(d / s + 1.)); }
+float hair(float d) { float s = max(length(vec2(dFdx(d), dFdy(d))), .55 / uU); return 1. - smoothstep(.45, 1.35, abs(d / s + 1.)); }
 float stroke(float d) { return 1. - smoothstep(.35, 1.25, abs(d) * uU); }
 
 void main() {
@@ -109,42 +109,46 @@ void main() {
   vec3 wash[5]; float washA[5];
   for (int i = 0; i < 5; i++) {
     f[i] = 9.; bone[i] = 0.;
-    float along = 0., line = 9., rings = 0., hole = 1.;
+    float along = 0., weight = 0., line = 9., rings = 0., hole = 1.;
     for (int j = 0; j < 3; j++) {
       vec2 a = uJoint[i * 4 + j], b = uJoint[i * 4 + j + 1];
-      float seg = limb(vP, a, b, uR[i][j], uR[i][j + 1], j == 0 ? .045 : j == 1 ? .030 : .008, t, axis);
+      float seg = limb(vP, a, b, uR[i][j], uR[i][j + 1], j == 0 ? .032 : j == 1 ? .018 : .006, t, axis);
       // the colour runs the length of the finger, and a thumb's starts at its knuckle
       float from = i == 4 ? (j == 0 ? 0. : j == 1 ? 0. : .52) : (j == 0 ? 0. : j == 1 ? .44 : .78);
       float to = i == 4 ? (j == 0 ? 0. : j == 1 ? .52 : 1.) : (j == 0 ? .44 : j == 1 ? .78 : 1.);
-      if (seg < f[i]) { f[i] = seg; along = mix(from, to, t); }
+      f[i] = min(f[i], seg);
+      float w = exp(-seg * 16.); along += mix(from, to, t) * w; weight += w; // blended, so no step shows at a bent joint
       // the bone stops short of the nail
       if (j < 2) line = min(line, axis);
       float c = length(vP - a);
       if (j > 0 || i < 4) { rings = max(rings, stroke(c - .075)); hole = min(hole, smoothstep(.06, .09, c)); }
     }
     bone[i] = max(stroke(line) * hole, rings);
-    float w = (1. - smoothstep(-.05, .02, f[i])) * pow(along, 1.6) * uGlow[i];
+    float w = (1. - smoothstep(-.05, .02, f[i])) * pow(along / weight, 1.6) * uGlow[i];
     wash[i] = uHue[i] * w; washA[i] = w;
   }
 
   // fingers grow out of the hand with a small rounded web; the thumb passes underneath
-  float top = palm;
+  float top = palm, touch = 0.;
   for (int i = 0; i < 4; i++) {
     float hold = palm;
     for (int j = max(i - 1, 0); j < min(i + 1, 3); j++) {
       vec2 k = uJoint[j * 4], n = uJoint[j * 4 + 4];
       hold = min(hold, patchOf(vP, k, mix(k, uJoint[j * 4 + 1], .42), mix(n, uJoint[j * 4 + 5], .42), n, .10));
+      hold = min(hold, patchOf(vP, k, n, uWrist + (n - uJoint[4]) * .6, uWrist + (k - uJoint[4]) * .6, .10));
+      // two fingers pressed together share one line, down to the web
+      if (j == i) touch = max(touch, stroke((f[j] - f[j + 1]) * .5) * (1. - smoothstep(0., 1.5 / uU, max(f[j], f[j + 1]))) * smoothstep(-.02, .10, hold));
     }
     top = min(top, smin(f[i], hold, .34));
   }
-  float fold = patchOf(vP, uJoint[12], mix(uJoint[12], uJoint[13], .16), mix(uJoint[17], uJoint[18], .42), uJoint[17], .06);
-  float thumb = smin(f[4], min(palm, fold), .34), d = smin(top, thumb, .16);
+  float fold = patchOf(vP, uJoint[12], mix(uJoint[12], uJoint[13], .34), mix(uJoint[17], uJoint[18], .56), uJoint[17], .06);
+  float thumb = smin(f[4], min(palm, fold), .34), d = smin(top, thumb, .30);
   float over = smoothstep(-.01, .02, top); // 0 where the hand covers the thumb
 
   float px = 1. / uU, fade = 1. - .85 * smoothstep(uFloor - .9, uFloor, vP.y);
-  float line = hair(d);
+  float line = max(hair(d), touch);
   // the index finger's edge carries on across the thumb and fades out at the knuckle
-  line = max(line, hair(min(top, f[3])) * (1. - smoothstep(-.02, .02, f[4])) * (1. - smoothstep(-.75, -.1, vP.y - uJoint[12].y)));
+  line = max(line, hair(min(top, f[3])) * (1. - smoothstep(-.02, .02, f[4])) * (1. - smoothstep(-1.0, -.45, vP.y - uJoint[12].y)));
   float inside = 1. - smoothstep(-px, px, d);
   float rim = inside * exp(d * 7.);
 
@@ -171,7 +175,7 @@ void main() {
     col = max(col, wash[i] * seen); glow = max(glow, washA[i] * seen);
   }
   vec3 ink = vec3(.78, .86, .94);
-  float la = line * .24 + marks * inside * .10 + bones * inside * .07 + rim * .035;
+  float la = line * .22 + marks * inside * .10 + bones * inside * .07 + rim * .028;
   gl_FragColor = vec4(ink * la * fade + col * .30, clamp((la + inside * .05) * fade + glow * .20, 0., 1.)) * uShow;
 }`;
 
@@ -212,7 +216,7 @@ export function createHands() {
     /** job and nearness as in createPose. glowAll lights every finger, to teach the colours. */
     update(dt, { job = null, nearness = 0, show = 1, glowAll = 0 }) {
       pose.update(dt, job, nearness);
-      for (const s of sides) {
+      sides.forEach((s, n) => {
         s.mesh.visible = show > 0.004;
         s.u.uShow.value = show;
         // The thumb tucks away when the index comes down across it (B, N, V, M)
@@ -220,9 +224,12 @@ export function createHands() {
         const side = s.hand === 'L' ? 1 : -1, index = s.fingers[3].tip, rest = s.rests[3];
         const across = Math.max(0, (index[0] - rest[0]) * side);
         const tuck = Math.max(0, index[1] - rest[1]) * (0.35 + 0.65 * Math.min(1, across / 1.5));
+        // It also gives way to the other hand's index, which comes right over to it for B.
+        const [ox, oy] = sides[1 - n].fingers[3].tip, over = Math.min(1, Math.max(0, oy - rest[1]));
+        const yields = 0.55 * over * Math.max(0, (side > 0 ? 2 * MID - ox : ox) - 6.15);
         const tips = s.fingers.map((f) => {
           const dip = 0.10 * Math.sin(Math.PI * f.tap); // the small pull of a key press
-          return f.finger === 'thumb' ? [f.tip[0] + side * (0.06 * tuck + 0.26 * Math.min(1, across) - dip * 0.6), f.tip[1] + 0.75 * tuck + dip * 0.6] : [f.tip[0], f.tip[1] + dip];
+          return f.finger === 'thumb' ? [f.tip[0] + side * (0.26 * Math.min(1, across) * (1 - Math.min(1, tuck)) - 0.40 * yields - dip * 0.6), f.tip[1] + 0.75 * tuck + yields + dip * 0.6] : [f.tip[0], f.tip[1] + dip];
         });
         const { fingers, wrist } = solveHand(s.hand, tips, s.rests);
         const box = [99, 99, -99];
@@ -236,7 +243,7 @@ export function createHands() {
         });
         s.u.uWrist.value.set(...wrist);
         s.u.uBox.value.set(box[0] - 0.6, box[1] - 0.45, box[2] + 0.6, floor); // draw no more than the hand covers
-      }
+      });
     },
   };
 }
