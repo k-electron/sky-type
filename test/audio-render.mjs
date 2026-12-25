@@ -11,9 +11,9 @@ const render = (opts) => page.evaluate(async (o) => {
   const sr = 44100, q = 128 / sr, dt = 18 * q; // about 52 ms, like a slow frame
   const ctx = new OfflineAudioContext(2, Math.ceil(o.secs * sr), sr);
   const a = createAudio({ context: ctx, music: o.music ?? 1, sfx: o.sfx ?? 1 });
-  a.hit({}); a.dud(); a.fail(); a.finale(); a.range(); a.update({}); a.pause(); a.resume(); // before unlock: no-ops
+  a.hit({}); a.dud(); a.fail(); a.pop(); a.finale(); a.range(); a.update({}); a.pause(); a.resume(); // before unlock: no-ops
   let i = 0, maxVoices = 0, next = o.first ?? 0.1;
-  const notes = [], voices = [];
+  const notes = [], voices = [], pops = [.75, 1, 1.3, 1.65, 1.95, 2.25, 2.6, 2.95, 3.25, 3.5, 3.75, 4.05, 4.3, 4.55, 4.85, 5.15, 5.4];
   const heat = (t) => (o.dropAt && t > o.dropAt ? 0 : o.heat ?? 0);
   const onFrame = (t) => {
     if (i === 0) { a.unlock(); a.start(); }
@@ -23,6 +23,7 @@ const render = (opts) => page.evaluate(async (o) => {
       next += o.every;
     }
     if (o.finaleAt && t >= o.finaleAt && !a.done) { a.done = 1; a.hit({ last: true, endsWord: false }); a.finale(); }
+    if (o.finaleAt) while (pops.length && t >= o.finaleAt + pops[0]) { pops.shift(); a.pop({ pan: Math.sin(t * 7), size: 1 }); }
     if (o.failAt && t >= o.failAt && !a.failed) { a.failed = 1; a.fail({ seconds: 1.5 }); }
     if (o.restartAt && t >= o.restartAt && !a.re) { a.re = 1; a.start(); }
     maxVoices = Math.max(maxVoices, a.voices); voices.push(a.voices); i++;
@@ -60,13 +61,13 @@ const render = (opts) => page.evaluate(async (o) => {
 }, opts);
 
 const f = (x) => x.toFixed(1);
-const [cold, hot, shots, slow, dud, flood, floodSfx, drop, end, again, fail] = await Promise.all([
+const [cold, hot, shots, slow, dud, flood, floodSfx, drop, end, again, fail, rush] = await Promise.all([
   render({ secs: 10, heat: 0, sfx: 0 }), render({ secs: 14, heat: 1, sfx: 0 }),
   render({ secs: 6, every: 0.3, music: 0, heat: 0.5 }), render({ secs: 20, every: 0.35, music: 0, pitch: true }),
   render({ secs: 4, every: 0.5, dud: true, music: 0 }), render({ secs: 22, every: 0.1, heat: 1, spaces: true, tail: 2 }),
   render({ secs: 22, every: 0.1, heat: 1, spaces: true, tail: 2, music: 0, sfx: 1 }),
   render({ secs: 16, heat: 1, dropAt: 8, sfx: 0 }), render({ secs: 16, heat: 1, finaleAt: 5 }),
-  render({ secs: 8, heat: 1, finaleAt: 3, restartAt: 5 }), render({ secs: 4, failAt: 0.5, music: 0 }),
+  render({ secs: 8, heat: 1, finaleAt: 3, restartAt: 5 }), render({ secs: 4, failAt: 0.5, music: 0 }), render({ secs: 6, every: 0.052, heat: 1, spaces: true, tail: 1 }),
 ]);
 ok('music, cold', cold.rms > -30 && cold.rms < -20, `rms ${f(cold.rms)} peak ${f(cold.peak)} low/mid/high ${cold.band}`);
 ok('music, hot', hot.rms > cold.rms + 1 && hot.rms < -16, `rms ${f(hot.rms)} peak ${f(hot.peak)} low/mid/high ${hot.band}`);
@@ -83,6 +84,7 @@ const steps = drop.sec.slice(16, 28).map((x, k) => Math.abs(x - drop.sec[15 + k]
 ok('heat drop fades, never cuts', Math.max(...steps) < 5, `per half second ${drop.sec.slice(14, 28).join(' ')}`);
 ok('finale', end.over === 0 && end.peak < -0.5, `peak ${f(end.peak)}, level ${end.sec.slice(8).join(' ')}`);
 ok('restart after finale', again.over === 0 && !again.bad, `peak ${f(again.peak)}, level ${again.sec.slice(8).join(' ')}`);
+ok('a burst of 19 shots a second', rush.over === 0 && rush.peak < -0.5 && rush.maxVoices < 90, `${rush.notes} shots, peak ${f(rush.peak)}, ${rush.maxVoices} voices`);
 ok('power failing: under a shot, then silent', fail.peak < shots.peak && fail.peak > -30 && fail.sec.at(-1) < -60 && !fail.bad, `peak ${f(fail.peak)}, level ${fail.sec.join(' ')}`);
 await browser.close();
 process.exitCode = failed ? 1 : 0;

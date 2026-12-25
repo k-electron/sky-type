@@ -290,11 +290,33 @@ if (part === 'finish') {
   ok('130 wpm rollover loses nothing', s.index === codes.length && s.duds === 0);
   await p.keyboard.press('Space'); await p.keyboard.press('Enter');
   ok('stray keys cannot skip the ending', (await state(p)).phase === 'done');
+  await p.waitForFunction(() => window.__sky.ascent.t > 1.6);
+  const horizon = await p.evaluate(() => { // where the shaders put the horizon, against where the tilted city really has it
+    const { scene, camera, ascent, layout, THREE } = window.__sky;
+    let u, tilt = 0;
+    scene.traverse((o) => { if (o.material?.uniforms?.uLift) u = o.material.uniforms; if (o.rotation.x < 0) tilt = o.rotation.x; });
+    const far = new THREE.Vector3(0, 0, -1e3).applyAxisAngle(new THREE.Vector3(1, 0, 0), tilt).project(camera);
+    return { off: Math.abs(far.y - (u.uAxis.value - u.uLift.value)), up: ascent.altitude, tilt };
+  });
+  ok('the sky keeps to the horizon as the nose lifts', horizon.off < 0.02 && horizon.tilt < -0.1 && horizon.up > 20, JSON.stringify(horizon));
+  await shot(p, 'climb');
   await until(p, { results: true });
+  ok('results come after the flight', (await p.evaluate(() => window.__sky.ascent.t)) > 6);
   await p.waitForTimeout(500);
   await shot(p, 'results');
   await p.keyboard.press('Space');
   ok('space does not leave the results', (await state(p)).results);
+  await p.keyboard.press('Enter');
+  await burst(p, codes, 0, 30, 80); // straight back into it
+  await frames(p, 5);
+  s = await state(p);
+  const home = await p.evaluate(() => { const { ascent, scene } = window.__sky; let live = 0; scene.traverse((o) => { if (o.geometry?.attributes.aSky && o.visible) live++; }); return { ...ascent, live }; });
+  ok('fly again is back in the city at once, and counts every key', s.index >= 29 && s.duds === 0 && home.t === 0 && home.altitude === 0 && home.pitch === 0 && home.live === 0, `ship ${s.index} of 30`);
+  await burst(p, codes, 30, codes.length, 45);
+  await until(p, { phase: 'done' });
+  await p.waitForFunction(() => window.__sky.ascent.t > 2.1);
+  await p.keyboard.press('Enter');
+  ok('enter skips to the results once under way', (await state(p)).results);
   await p.keyboard.press('Enter');
   await until(p, { inRange: true });
   s = await state(p);

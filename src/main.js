@@ -12,6 +12,7 @@ import { computeLayout, keyInWorld, depthAt, muzzle, FOV, KEY } from './layout.j
 import { LEVEL, buildSequence } from './level.js';
 import { Run } from './run.js';
 import { createAssists } from './assists.js';
+import { createAscent, RESULTS_AT, SKIP_AFTER } from './ascent.js';
 import { createKeyboardHud } from './hud/keyboard.js';
 import { fingerFor, handFor } from './hud/hands.js';
 import { createOverlay } from './hud/overlay.js';
@@ -19,6 +20,7 @@ import { createEnvironment } from './world/environment.js';
 import { createCockpit } from './world/cockpit.js';
 import { createFleet } from './world/ships.js';
 import { createWeapons } from './world/weapons.js';
+import { createFireworks } from './world/fireworks.js';
 import { createAudio } from './audio.js';
 
 const LOOKAHEAD = 7; // ships visible behind the one in range
@@ -45,11 +47,13 @@ const cockpit = createCockpit({ scene, camera, renderer, layout });
 const fleet = createFleet({ scene, camera, renderer, layout });
 const weapons = createWeapons({ scene, camera, renderer, layout });
 const audio = createAudio();
+const fireworks = createFireworks({ scene, onBurst: (e) => audio.pop(e) });
+const ascent = createAscent();
 const assists = createAssists(LEVEL.assists, seq, (cues) => audio.fail({ seconds: Math.max(...cues.map((c) => c.flicker)), deep: cues.some((c) => c.name !== 'colour') }));
 const keyboard = await createKeyboardHud({ canvas: document.querySelector('#hud') });
 
 // ---- game ----
-let run, paused = false, best = loadBest(), shake = 0, lean = 0, doneT = 0, resultsUp = false, boot = 0, speed = 0.3, ghostAt = 0, handsShown = 0;
+let run, paused = false, best = loadBest(), shake = 0, lean = 0, resultsUp = false, boot = 0, helpers = 1, speed = 0.3, ghostAt = 0, handsShown = 0;
 let calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function loadBest() {
@@ -81,9 +85,9 @@ function onEvent(type, e) {
     audio.dud({ pan: hand === 'L' ? -0.6 : 0.6 });
   }
   if (type === 'done') {
-    doneT = 0; resultsUp = false;
+    resultsUp = false;
     overlay.screen('ending'); // no panel yet: clear the text away and let the finale play
-    weapons.finale();
+    fireworks.start();
     environment.celebrate();
     audio.finale();
   }
@@ -93,6 +97,7 @@ function newRun() {
   run = new Run(seq, onEvent);
   if (assists.keyboard < 1) boot = 0; // power comes back the way it first came on
   assists.reset();
+  if (ascent.t > 0) { ascent.reset(); fireworks.clear(); environment.arrive(); }
   keyboard.setHeat(null);
   resultsUp = false;
   ghostAt = 0;
@@ -117,7 +122,7 @@ function setPaused(p) {
 
 function showResults() {
   resultsUp = true;
-  if (assists.keyboard < 1) boot = 0;
+  boot = 0;
   assists.restore(); // the keyboard is where the slow keys are shown
   const wpm = run.wpm;
   const slow = run.slowKeys();
@@ -158,7 +163,10 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Escape') { setPaused(!paused); return; }
   if (paused) { if (e.code === 'Enter') setPaused(false); return; }
   if (run.phase === 'ready') { if (e.code === 'Space' || e.code === 'Enter') launch(); return; }
-  if (run.phase === 'done') { if (resultsUp && e.code === 'Enter') launch(); return; }
+  if (run.phase === 'done') {
+    if (e.code === 'Enter') { if (resultsUp) launch(); else if (ascent.t > SKIP_AFTER) showResults(); }
+    return;
+  }
   run.press(e.code);
 });
 addEventListener('blur', () => setPaused(true));
@@ -218,7 +226,11 @@ function stepFrame(dt, wall = dt) {
     run.update(dt, wall);
     if (!resultsUp) assists.update(dt, run.head, calm);
     boot = Math.min(1, boot + dt / 1.1);
-    if (run.phase === 'done') { doneT += dt; if (doneT > 2.4 && !resultsUp) showResults(); }
+    if (run.phase === 'done') {
+      ascent.update(dt * (resultsUp && ascent.t < RESULTS_AT ? 2.5 : 1), calm); // skipped ahead: hurry up behind the results
+      if (ascent.t > RESULTS_AT && !resultsUp) showResults();
+    }
+    helpers = run.phase === 'done' && !resultsUp ? Math.max(0, helpers - dt / 0.4) : 1; // nothing but the view on the way up
     const surge = run.phase === 'playing' && run.pending ? Math.min(1, run.speed / 40) : 0; // the city goes by faster while the convoy catches up
     const want = run.phase === 'ready' ? 0.25 : run.phase === 'done' ? 1 : 0.4 + 0.6 * Math.max(run.heat, surge);
     speed += (want - speed) * Math.min(1, dt * (surge ? 5 : 1.5));
@@ -226,16 +238,17 @@ function stepFrame(dt, wall = dt) {
     shake = Math.max(0, shake - dt * 2.6);
     audio.update({ heat: run.heat, rhythm: run.rhythm, phase: run.phase });
     // Shake moves world and HUD as one sheet, so ships never slide off their keys.
-    const k = calm ? 0 : shake * shake * 5;
+    const k = calm ? 0 : shake * shake * 5 + (run.phase === 'done' ? ascent.thrust * 0.9 : 0);
     stage.style.transform = k > 0.02 ? `translate3d(${Math.sin(clock * 71) * k}px,${Math.sin(clock * 93) * k}px,0)` : '';
   }
   if (!paused || dirty) {
     const step = paused ? 0 : dt;
-    const s = { speed, heat: run.heat, lean, phase: run.phase, calm, paint: assists.paint, legend: assists.keyboard };
+    const s = { speed, heat: run.heat, lean, phase: run.phase, calm, paint: assists.paint, legend: assists.keyboard, ascent };
     environment.update(step, clock, s);
     cockpit.update(step, clock, s);
     fleet.update(step, clock, convoy(), s);
     weapons.update(step, clock, s);
+    fireworks.update(step, ascent, calm);
     composer.render(step);
     dirty = false;
   }
@@ -250,7 +263,7 @@ function stepFrame(dt, wall = dt) {
     targetCode: run.inRange ? head?.code : null,
     nearCode: head && !run.inRange ? head.code : null,
     nearness: head ? Math.max(0, 1 - (run.head - run.front)) : 0,
-    boot, dim: paused ? 0.45 : 1, power: assists.keyboard,
+    boot, dim: paused ? 0.45 : 1, power: assists.keyboard * helpers,
   });
   const racing = best && (run.phase === 'playing' || run.phase === 'done');
   while (racing && best.kills[ghostAt] <= run.time) ghostAt++;
@@ -287,5 +300,5 @@ renderer.setAnimationLoop(frame);
 
 if (import.meta.env.DEV) {
   window.render_game_to_text = () => JSON.stringify({ phase: run.phase, index: run.head, inRange: run.inRange, duds: run.duds, streak: run.streak, paused, results: resultsUp, expected: run.expected?.code ?? null });
-  window.__sky = { assists, get run() { return run; }, get layout() { return layout; }, get scale() { return scale; }, camera, scene, renderer, fleet, hands: keyboard.hands, weapons, seq, convoy, stepFrame, redraw: () => composer.render(0), THREE };
+  window.__sky = { assists, ascent, get run() { return run; }, get layout() { return layout; }, get scale() { return scale; }, camera, scene, renderer, fleet, hands: keyboard.hands, weapons, seq, convoy, stepFrame, redraw: () => composer.render(0), THREE };
 }

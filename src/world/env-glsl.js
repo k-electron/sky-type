@@ -4,7 +4,7 @@
 export const COMMON = /* glsl */ `
 float fall(float a, float b, float x) { return 1. - smoothstep(a, b, x); } // 1 to 0; smoothstep itself needs a < b
 precision highp float;
-uniform float uAspect, uAxis, uTime, uSpeed, uHeat, uDawn;
+uniform float uAspect, uAxis, uTime, uSpeed, uHeat, uDawn, uLift;
 uniform vec3 uEcho; // light left in the mist by the last hits
 varying vec4 vClip;
 const vec2 SUN = vec2(0., .21);
@@ -17,13 +17,15 @@ float noise(vec2 p) {
 }
 
 /** Screen position with the vanishing point at 0,0, in half screen heights. uAxis is where that point sits in clip space. */
-vec2 screenPos() { return (vClip.xy / vClip.w - vec2(0., uAxis)) * vec2(uAspect, 1.); }
+vec2 aheadPos() { return (vClip.xy / vClip.w - vec2(0., uAxis)) * vec2(uAspect, 1.); }
+/** The same with the horizon at y = 0. The two part when the nose lifts: uLift is how far the horizon has dropped. */
+vec2 screenPos() { return aheadPos() + vec2(0., uLift); }
 
 /** Keeps everything behind the keyboard and around the tiny far ships quiet. */
 float quiet(vec2 q) {
-  float low = mix(.26, 1., smoothstep(-.62, .06, q.y));
+  float low = mix(.26, 1., smoothstep(-.62, .06, q.y - uLift));
   float side = .62 * smoothstep(uAspect * .74, uAspect * .98, abs(q.x));
-  return max(low, side);
+  return max(max(low, side), smoothstep(0., .4, uLift)); // no keyboard to protect on the way up
 }
 
 // The city is close to neutral on purpose. Saturated colour belongs to keys, ships and lasers.

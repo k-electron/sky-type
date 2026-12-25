@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { COMMON, CLIP } from './env-glsl.js';
+import { FOV } from '../layout.js';
 
 // A canyon of smooth towers in night mist. The camera never moves: the city streams past it
 // along z, and banking only ever rolls around the view axis, so the vanishing point stays put. Nothing solid comes closer to that axis
@@ -28,6 +29,32 @@ const instanced = (base, attrs, count) => {
 // ---- sky -----------------------------------------------------------------
 const SKY_FRAG = /* glsl */ `
 ${COMMON}
+uniform float uSpace, uTravel;
+/** Above the air: stars drifting outwards, the planet's edge where the horizon was, and the sun on it. */
+vec3 space(vec2 p) {
+  vec3 c = vec3(.0016, .0022, .0052);
+  // a faint river of dust
+  float river = exp(-pow((p.y * .8 - p.x * .55 - .15) * 1.9, 2.));
+  c += vec3(.012, .014, .026) * river * (.4 + noise(p * 3.1 + 7.) * noise(p * 7. + 3.) * 2.4);
+  for (int i = 0; i < 3; i++) {
+    float f = fract(float(i) / 3. + uTravel * .00045), zoom = mix(26., 7., f); // each layer swells past, then starts over far away
+    vec2 g = p * zoom + float(i) * 17.3, id = floor(g), at = vec2(hash2(id + 1.7), hash2(id + 9.2)) * .7 + .15;
+    float s = hash2(id + 4.4), d = length(g - id - at) / zoom;
+    float size = .0011 + .0016 * s * s;
+    c += mix(vec3(.62, .76, 1.), vec3(1., .84, .66), step(.8, hash2(id + 6.1))) * step(.62, s) * smoothstep(size * 1.6, size * .3, d) * s * s * 1.1 * smoothstep(0., .25, f) * smoothstep(1., .75, f);
+  }
+  float R = 3.1, top = -uLift, d = length(p - vec2(0., top - R)) - R;
+  vec2 sun = p - vec2(0., top + .012);
+  float near = exp(-dot(sun * vec2(.55, 1.), sun * vec2(.55, 1.)) * 2.2), px = fwidth(p.y);
+  vec3 air = mix(vec3(.05, .16, .42), vec3(.95, .50, .24), near * near);
+  vec3 sky = c + air * exp(-max(d, 0.) * 9.) * (.10 + .55 * near) + vec3(.75, .88, 1.) * exp(-max(d, 0.) * 55.) * (.10 + .8 * near);
+  sky += vec3(1., .80, .56) * (1. * smoothstep(.052, .040, length(sun)) + .30 * exp(-length(sun) * 9.));
+  // the night side, with the cities still lit
+  vec2 land = vec2(p.x * 1.6, (p.y - top) * 5.5) * (1. - .16 * (p.y - top));
+  float where = smoothstep(.45, .80, noise(land * 1.5 + 3.)), web = smoothstep(.62, .95, noise(land * 46.)) * smoothstep(.35, .75, noise(land * 9.)) + .7 * smoothstep(.74, .98, noise(land * 95.));
+  vec3 ground = vec3(.0026, .0040, .0076) + vec3(1., .70, .40) * where * web * .10 + air * exp(d * 16.) * (.05 + .30 * near);
+  return mix(ground, sky, smoothstep(-px, px, d));
+}
 float bar(float x, float w, float aa) { return 1. - smoothstep(w - aa, w + aa, abs(x)); }
 /** A slim tower that swells gently towards its foot. */
 float blade(vec2 p, float w, float h, float aa) { return bar(p.x, w * (.35 + .65 * pow(clamp(1. - p.y / h, 0., 1.), .55)), aa) * step(0., p.y) * (1. - smoothstep(h - aa, h + aa, p.y)); }
@@ -60,13 +87,32 @@ void main() {
   float rise = pow(max(0., .5 + .5 * sin(q.y * 9. - uTime * 1.3)), 8.);
   c += PALE * bar(q.x, .0009, aa) * step(.05, q.y) * (1. - smoothstep(.30, .44, q.y)) * (.10 + (.14 + .30 * uHeat) * rise + .5 * uDawn);
 
+  if (uSpace > 0.) c = mix(c, space(aheadPos()), uSpace);
   gl_FragColor = vec4(grain(c), 1.);
+}`;
+
+// ---- cloud on the way up, and the dark a new run fades in from. Over the city, under ships and cockpit. ----
+const VEIL_FRAG = /* glsl */ `
+${COMMON}
+uniform float uCloud, uBlack, uTravel;
+void main() {
+  vec2 p = aheadPos();
+  float r = length(p) + .02;
+  vec2 dir = p / r;
+  // wisps stream out from dead ahead
+  float k = log(r) * .9 - uTravel * .016;
+  float n = noise(p * 1.4 + 5.) * .35 + noise(dir * 1.7 + vec2(k, -k)) * .35 + noise(dir * 4.5 + vec2(-k * 1.7, k * 1.7)) * .2 + noise(dir * 11. + vec2(k * 3., -k * 3.)) * .1;
+  // the sun is below by now: gold underneath, blue above, and open sky thinning the mist ahead
+  vec3 lit = mix(vec3(.62, .36, .20), vec3(.17, .21, .33), smoothstep(-1.1, .25, p.y));
+  vec3 c = lit * mix(.34, 1.05, smoothstep(.25, .75, n)) * (.72 + .5 * exp(-r * 1.6));
+  float a = clamp(uCloud * (1.35 - .5 * n * (1. - uCloud)) - .5 * n * (1. - uCloud) * step(uCloud, .999), 0., 1.);
+  gl_FragColor = vec4(mix(c, vec3(0.), uBlack), max(a, uBlack));
 }`;
 
 // ---- towers and skybridges -----------------------------------------------
 const TOWER_VERT = /* glsl */ `
 attribute vec3 aPos; attribute vec3 aSize; attribute vec2 aSeed;
-uniform float uScroll;
+uniform float uScroll, uAlt; varying float vDepth; varying vec3 vEye;
 varying vec4 vClip; varying vec3 vN; varying vec3 vW; varying vec2 vF; varying float vTop; varying vec2 vSeed;
 void main() {
   float s = aSeed.x, up = position.y + .5, solid = 1. - aSeed.y;
@@ -80,17 +126,20 @@ void main() {
   vec3 w = vec3(aPos.x + p.x, aPos.y + p.y, z + p.z);
   vN = normalize(vec3(normal.x / aSize.x, normal.y / aSize.y, normal.z / aSize.z));
   vF = vec2(uv.x * 2. * (aSize.x + aSize.z), w.y); vTop = aPos.y + aSize.y * .5 - w.y; vSeed = aSeed;
-  vW = w;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(w, 1.);
+  vW = w; vEye = vec3(0., uAlt, 0.) - w;
+  vec4 seen = modelViewMatrix * vec4(w, 1.);
+  vDepth = -seen.z;
+  gl_Position = projectionMatrix * seen;
+  if (aSeed.y > .5 && uAlt > 14.) gl_Position = vec4(2., 2., 2., 1.); // the way up is clear of bridges
   ${CLIP}
 }`;
 const TOWER_FRAG = /* glsl */ `
 ${COMMON}
-varying vec3 vN; varying vec3 vW; varying vec2 vF; varying float vTop; varying vec2 vSeed;
+varying vec3 vN; varying vec3 vW; varying vec2 vF; varying float vTop; varying vec2 vSeed; varying float vDepth; varying vec3 vEye; uniform float uAlt;
 void main() {
   vec2 q = screenPos();
-  float s = vSeed.x, bridge = vSeed.y, depth = -vW.z;
-  vec3 n = normalize(vN), v = normalize(-vW);
+  float s = vSeed.x, bridge = vSeed.y, depth = vDepth;
+  vec3 n = normalize(vN), v = normalize(vEye);
   float roof = step(.6, abs(n.y));
 
   // dark glass: almost nothing face on, a soft sheen of lit mist at a grazing angle
@@ -129,9 +178,10 @@ void main() {
   c += vec3(1., .56, .28) * uDawn * toSun * lift * (.02 + .75 * graze) * (1. - roof);
   c += vec3(.016, .014, .018) * uDawn * lift;
   // mist: thicker with distance, and thicker again near the ground
-  float fog = 1. - exp(-pow(max(depth, 0.) * .0036, 1.15));
+  float fog = 1. - exp(-pow(max(depth, 0.) * mix(.0036, .0017, smoothstep(30., 260., uAlt)), 1.15));
   float low = exp(-max(vW.y + 78., 0.) * .022) * (1. - exp(-max(depth, 0.) * .006));
   c = mix(c, haze(q), clamp(fog + low * .6 * (1. - fog), 0., 1.));
+  c = mix(c, haze(q), bridge * smoothstep(0., 12., uAlt));
   gl_FragColor = vec4(grain(c), 1.);
 }`;
 
@@ -206,15 +256,15 @@ void main() {
 
 // ---- street ------------------------------------------------------------------
 const STREET_VERT = /* glsl */ `
-varying vec4 vClip; varying vec3 vW;
-void main() { vW = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); ${CLIP} }`;
+varying vec4 vClip; varying vec3 vW; varying float vDepth;
+void main() { vW = position; vec4 seen = modelViewMatrix * vec4(position, 1.); vDepth = -seen.z; gl_Position = projectionMatrix * seen; ${CLIP} }`;
 const STREET_FRAG = /* glsl */ `
 ${COMMON}
-uniform float uStreet;
-varying vec3 vW;
+uniform float uStreet, uAlt;
+varying vec3 vW; varying float vDepth;
 void main() {
   vec2 q = screenPos();
-  float d = -vW.z;
+  float d = vDepth;
   vec2 w = vec2(vW.x, vW.z - uStreet);
   // wet ground: pale light from the mist, smeared towards the viewer
   float smear = noise(vec2(w.x * .10, w.y * .008)) * noise(vec2(w.x * .31 + 9., w.y * .014));
@@ -223,7 +273,7 @@ void main() {
   float lane = abs(fract(w.x / 44. + .5) - .5) * 44., lw = fwidth(w.x);
   c += PALE * (1. - smoothstep(.10, .10 + lw * 1.5, lane)) * min(1., .5 / lw) * (.22 + 1.5 * uHeat * pow(max(0., .5 + .5 * sin(w.y * .030)), 10.)); // on a streak, pulses race in from the horizon
   c *= quiet(q) * 1.3;
-  float fog = 1. - exp(-pow(max(d, 0.) * .0036, 1.15)), low = 1. - exp(-max(d, 0.) * .006); // the same mist as the towers' feet
+  float fog = 1. - exp(-pow(max(d, 0.) * mix(.0036, .0017, smoothstep(30., 260., uAlt)), 1.15)), low = 1. - exp(-max(d, 0.) * .006); // the same mist as the towers' feet
   fog += low * .6 * (1. - fog);
   gl_FragColor = vec4(mix(c, haze(q), clamp(fog, 0., 1.)), 1.);
 }`;
@@ -231,13 +281,14 @@ void main() {
 // ---- god rays, laid over the whole city at the end of the level --------------------
 const RAY_FRAG = /* glsl */ `
 ${COMMON}
+uniform float uSpace;
 void main() {
   vec2 q = screenPos(), s = q - SUN;
   float r = length(s);
   vec2 dir = s / max(r, 1e-4); // noise on the direction itself, so there is no seam where an angle wraps
   float n = noise(dir * 5.5 + uTime * .05) * .6 + noise(dir * 13. - uTime * .07) * .4;
   float shaft = smoothstep(.40, .78, n);
-  float a = shaft * exp(-r * 1.25) * smoothstep(.05, .22, r) * smoothstep(-.12, .22, q.y);
+  float a = (1. - uSpace) * shaft * exp(-r * 1.25) * smoothstep(.05, .22, r) * smoothstep(-.12, .22, q.y);
   gl_FragColor = vec4(vec3(1., .62, .34) * a * .45 * uDawn, 1.);
 }`;
 
@@ -267,19 +318,24 @@ void main() {
 }`;
 
 export function createEnvironment({ scene, layout }) {
-  const root = new THREE.Group();
+  const root = new THREE.Group(); // rolls about the view axis
+  const nose = new THREE.Group(); // pitches
+  const city = new THREE.Group(); // drops away as we climb
   scene.add(root);
+  root.add(nose);
+  nose.add(city);
 
   const shared = {
     uAspect: { value: 1.6 }, uAxis: { value: 0 }, uTime: { value: 0 }, uSpeed: { value: 0.3 }, uHeat: { value: 0 }, uDawn: { value: 0 },
     uScroll: { value: 0 }, uStreet: { value: 0 }, uRain: { value: 0 }, uStreak: { value: 0.3 }, uEcho: { value: new THREE.Color(0) },
+    uLift: { value: 0 }, uAlt: { value: 0 }, uCloud: { value: 0 }, uSpace: { value: 0 }, uTravel: { value: 0 }, uBlack: { value: 0 },
   };
   const make = (vertexShader, fragmentShader, extra = {}) => new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms: shared, ...extra });
   const add = (geo, mat, order) => {
     const m = new THREE.Mesh(geo, mat);
     m.frustumCulled = false;
     m.renderOrder = order;
-    root.add(m);
+    city.add(m);
     return m;
   };
   const additive = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, side: THREE.DoubleSide };
@@ -407,18 +463,37 @@ export function createEnvironment({ scene, layout }) {
   rays.renderOrder = -50;
   rays.visible = false;
   scene.add(rays);
+  const veil = new THREE.Mesh(tri, make(rays.material.vertexShader, VEIL_FRAG, { transparent: true, depthWrite: false }));
+  veil.frustumCulled = false;
+  veil.renderOrder = -40;
+  veil.visible = false;
+  scene.add(veil);
 
   let dawn = 0, dawning = false, bank = 0;
   const echo = new THREE.Color(0), hue = new THREE.Color();
   const env = {
     resize(l) { shared.uAspect.value = l.width / l.height; shared.uAxis.value = 1 - 2 * (l.vanish.y / l.height); },
     celebrate() { dawning = true; },
+    /** Back in the city for a new run: no flight down, just out of the dark. */
+    arrive() { dawn = 0; dawning = false; shared.uBlack.value = 1; },
     /** A kill lights the wet street and the mist in its own colour, more so on a streak. */
     hit(color, heat) { echo.lerp(hue.setHex(color).multiplyScalar(0.25 + 0.75 * heat), 0.5); },
     update(dt, t, s) {
       if (s.phase === 'intro' || s.phase === 'ready') dawning = false;
       dawn = Math.max(0, Math.min(1, dawn + (dawning ? dt / 2 : -dt / 0.7)));
-      const v = 70 + 250 * s.speed + 110 * s.heat;
+      const up = s.ascent, level = 70 + 250 * s.speed + 110 * s.heat;
+      const v = up.t > 0 ? Math.max(level, up.speed) * Math.cos(up.pitch) : level;
+      nose.rotation.x = -up.pitch;
+      city.position.y = -up.altitude;
+      shared.uLift.value = Math.tan(up.pitch) / Math.tan((FOV * Math.PI) / 360);
+      shared.uAlt.value = up.altitude;
+      shared.uCloud.value = up.cloud;
+      shared.uSpace.value = up.space;
+      shared.uTravel.value = up.travel;
+      shared.uBlack.value = Math.max(0, shared.uBlack.value - dt / 0.5);
+      veil.visible = up.cloud > 0 || shared.uBlack.value > 0;
+      nose.visible = up.space < 1; // the cloud covers the moment it goes
+      rain.visible = up.altitude < 60;
       shared.uTime.value = t;
       shared.uSpeed.value = s.speed;
       echo.multiplyScalar(Math.exp(-dt * 1.6));
@@ -426,7 +501,7 @@ export function createEnvironment({ scene, layout }) {
       e.r += (echo.r - e.r) * k; e.g += (echo.g - e.g) * k; e.b += (echo.b - e.b) * k;
       shared.uHeat.value += (s.heat - shared.uHeat.value) * Math.min(1, dt * 2.5);
       shared.uDawn.value = dawn * dawn * (3 - 2 * dawn);
-      rays.visible = dawn > 0;
+      rays.visible = dawn > 0 && up.space < 1;
       shared.uScroll.value = (shared.uScroll.value + v * dt) % LENGTH;
       shared.uStreet.value = (shared.uStreet.value + v * dt) % 2e5; // its noise has no period, so wrap about once in ten minutes
       shared.uRain.value += v * 0.9 * dt;

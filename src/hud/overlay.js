@@ -56,7 +56,7 @@ export function createOverlay(root, { level, on }) {
   return {
     screen(name) {
       for (const [k, s] of Object.entries(screens)) s.classList.toggle('on', k === name);
-      top.classList.toggle('off', name === 'title' || name === 'results');
+      top.classList.toggle('off', name === 'title' || name === 'results' || name === 'ending');
       strip.classList.toggle('off', name !== null);
     },
     resize(layout) {
@@ -89,7 +89,7 @@ export function createOverlay(root, { level, on }) {
       if (ghostAt != null) $('pace').style.left = `${(ghostAt / run.seq.length) * 100}%`;
     },
     results({ wpm, accuracy, bestStreak, best, isBest, slow }) {
-      $('r-title').textContent = isBest && best ? 'New best' : 'City reached';
+      $('r-title').textContent = isBest && best ? 'New best' : 'City saved';
       $('r-wpm').textContent = Math.round(wpm);
       $('r-acc').textContent = `${Math.floor(accuracy * 100)}%`;
       $('r-streak').textContent = bestStreak;

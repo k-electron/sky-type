@@ -1,0 +1,35 @@
+// The victory flight, as numbers over time: the nose lifts, the city falls away, through the cloud
+// and out into space. No rendering here; the scenery, cockpit, fireworks and sound all read it.
+
+export const RESULTS_AT = 6.2; // seconds after the last shot
+export const SKIP_AFTER = 2; // Enter goes straight to the results from here on, never by accident before
+
+const DEG = Math.PI / 180;
+const ease = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/** Where the flight stands t seconds after the last shot. calm: a gentle rise for reduced motion. */
+export function flightAt(t, calm = false) {
+  const up = calm ? 11 : 25, level = 20;
+  return {
+    pitch: DEG * (up * ease(0.35, 2.3, t) + (level - up) * ease(calm ? 2.9 : 3.5, calm ? 3.4 : 6, t)), // calm: settles inside the cloud
+    speed: 430 + 520 * ease(0.4, 2, t), // units a second along the nose, in city units
+    cloud: ease(2.65, 3.1, t) * (1 - ease(3.35, 4.1, t)), // 1: nothing but mist, which hides the change of sky
+    space: ease(3.11, 3.34, t),
+    thrust: ease(0.3, 1.4, t) * (1 - ease(3.4, 5.4, t)),
+    drift: 0.12 + 0.88 * (1 - ease(4.6, 6.6, t)), // how fast the fireworks and stars go by, coasting at the end
+  };
+}
+
+export function createAscent() {
+  const self = {
+    t: 0, altitude: 0, travel: 0, ...flightAt(0),
+    reset() { Object.assign(self, { t: 0, altitude: 0, travel: 0 }, flightAt(0)); },
+    update(dt, calm) {
+      self.t += dt;
+      Object.assign(self, flightAt(self.t, calm));
+      self.altitude += self.speed * Math.sin(self.pitch) * dt;
+      self.travel += (calm ? 110 : 230) * self.drift * dt;
+    },
+  };
+  return self;
+}

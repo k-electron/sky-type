@@ -158,7 +158,7 @@ export function createCockpit({ scene, layout }) {
     update(dt, t, s) {
       u.uPass.value += dt * (0.8 + 3 * s.speed + 1.2 * s.heat);
       u.uHeat.value += (s.heat - u.uHeat.value) * Math.min(1, dt * 3);
-      u.uDawn.value += ((s.phase === 'done' ? 1 : 0) - u.uDawn.value) * Math.min(1, dt * 1.6);
+      u.uDawn.value += ((s.phase === 'done' ? 1 - 0.75 * s.ascent.space : 0) - u.uDawn.value) * Math.min(1, dt * 1.6);
       for (const h of ['L', 'R']) {
         kick[h] *= Math.exp(-dt / 0.032);
         if (kick[h] < 0.004) kick[h] = 0;

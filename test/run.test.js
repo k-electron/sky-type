@@ -7,6 +7,7 @@ import { LEVEL, buildSequence } from '../src/level.js';
 import { Run } from '../src/run.js';
 import { ASSISTS, FLICKER, createAssists, cueIndex, flickerAt } from '../src/assists.js';
 import { buildHulls } from '../src/world/fx-hulls.js';
+import { RESULTS_AT, SKIP_AFTER, createAscent, flightAt } from '../src/ascent.js';
 
 const seqOf = (s) => buildSequence([s]);
 const begin = (s, log = []) => {
@@ -395,4 +396,26 @@ test('wrecks: every hull breaks into several pieces that together are the whole 
     for (const a of Object.values(wreck.attributes)) assert.ok(a.array.every(Number.isFinite));
   }
   assert.ok(wide.wreck.userData.pieces >= 12, `${wide.wreck.userData.pieces} pieces`);
+});
+
+test('ascent: still for the last kill, then up out of the city, into cloud before space, and never a jolt', () => {
+  for (const calm of [false, true]) {
+    const a = createAscent(), step = 1 / 120;
+    let last = { ...flightAt(0, calm), altitude: 0, travel: 0 };
+    while (a.t < RESULTS_AT + 3) {
+      a.update(step, calm);
+      if (a.t < 0.3) assert.ok(a.pitch === 0 && a.altitude === 0);
+      assert.ok(a.altitude >= last.altitude && a.travel > last.travel);
+      for (const k of ['pitch', 'cloud', 'space', 'thrust', 'drift']) assert.ok(Math.abs(a[k] - last[k]) < 0.06, `${k} jumps at ${a.t}`);
+      if (a.space > 0 && a.space < 1) assert.equal(a.cloud, 1); // the change of sky happens out of sight
+      last = { ...a };
+    }
+    assert.ok(a.space === 1 && a.cloud === 0 && a.thrust === 0);
+    a.reset();
+    assert.deepEqual([a.t, a.altitude, a.travel, a.pitch, a.space], [0, 0, 0, 0, 0]);
+  }
+  const high = createAscent();
+  while (high.cloud < 1) high.update(1 / 60, false);
+  assert.ok(high.altitude > 352, `over the tallest tower at ${high.altitude}`);
+  assert.ok(flightAt(9, true).pitch === flightAt(9).pitch && SKIP_AFTER < RESULTS_AT);
 });

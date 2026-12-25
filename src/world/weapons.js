@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { RANGE, FINGER_COLORS, muzzle, worldPerPx } from '../layout.js';
+import { RANGE, muzzle } from '../layout.js';
+import { Pool } from './pool.js';
 
 // Lasers and break-ups. Everything is pooled and moved on the GPU: a spawn writes one
 // instance into a ring buffer, and the shaders work out the rest from its age.
 // The camera sits at the origin and never moves, so world space is view space.
 
 const BEAMS = 16, BURSTS = 48, SPARKS = 1400, SHARDS = 420;
-const HUES = Object.values(FINGER_COLORS);
 
 // Screen-space line from a to b, `wide` world units across at each end.
 const LINE = /* glsl */ `
@@ -61,7 +61,7 @@ void main() {
   gl_FragColor = vec4(col, 1.);
 }`;
 
-// Key-shaped flash and shock ring. kind 0: hit, 1: dud puff, 2: finale ring.
+// Key-shaped flash and shock ring. kind 0: hit, 1: dud puff.
 const burstVert = /* glsl */ `
 attribute vec3 aA; attribute vec4 aSize; attribute vec4 aHue; attribute vec2 aLife;
 uniform float uNow; varying vec2 vP; varying vec4 vSize; varying vec4 vHue; varying float vAge;
@@ -86,13 +86,10 @@ void main() {
     float ring = exp(-sq(d / (unit * .055))) * pow(left, 1.6);
     float flash = pow(max(0., 1. - vAge * 3.6), 2.) * smoothstep(unit * .12, -unit * .45, box(vP, vSize.xy * .5, unit * .1));
     col = vHue.rgb * ring * .8 + mix(vHue.rgb, vec3(1.), .55) * flash * vSize.w;
-  } else if (vHue.a < 1.5) {
+  } else {
     float d = length(vP) - (unit * .16 + grow);
     float broken = step(0., sin(atan(vP.y, vP.x) * 7. + 2.));
     col = vHue.rgb * exp(-sq(d / (unit * .035))) * broken * (1. - vAge) * .55;
-  } else {
-    float d = length(vP) - grow;
-    col = vHue.rgb * exp(-sq(d / (unit * (.05 + .12 * vAge)))) * pow(left, 1.8) * 1.4;
   }
   gl_FragColor = vec4(col, 1.);
 }`;
@@ -134,59 +131,6 @@ void main() {
   float edge = smoothstep(.34, .5, max(abs(vL.x), abs(vL.y)));
   gl_FragColor = vec4(vec3(.07, .08, .13) * lit + vHue * edge * 1.5 * (1. - vK) + vHue * .25 * (1. - vK), 1.);
 }`;
-
-/** Ring buffer of instances. `spec` is attribute name -> size. */
-class Pool {
-  constructor(scene, base, count, spec, material, order) {
-    this.count = count;
-    this.next = 0;
-    this.first = Infinity;
-    this.wrote = 0;
-    this.geo = new THREE.InstancedBufferGeometry();
-    this.geo.index = base.index;
-    for (const k in base.attributes) this.geo.setAttribute(k, base.attributes[k]);
-    this.geo.instanceCount = count;
-    this.a = {};
-    this.list = [];
-    for (const [name, size] of Object.entries(spec)) {
-      const at = new THREE.InstancedBufferAttribute(new Float32Array(count * size), size);
-      at.setUsage(THREE.DynamicDrawUsage);
-      if (name === 'aLife') for (let i = 0; i < count; i++) at.array[i * size] = -1e3; // long dead
-      if (name === 'aLife') for (let i = 0; i < count; i++) at.array[i * size + 1] = 1;
-      this.geo.setAttribute(name, at);
-      this.a[name] = at;
-      this.list.push(at);
-    }
-    this.mesh = new THREE.Mesh(this.geo, material);
-    this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = order;
-    this.until = 0;
-    scene.add(this.mesh);
-  }
-
-  take(diesAt) {
-    const i = this.next;
-    this.next = (i + 1) % this.count;
-    this.wrote++;
-    this.until = Math.max(this.until, diesAt);
-    return i;
-  }
-
-  flush(now) {
-    this.mesh.visible = now < this.until;
-    if (!this.wrote) return;
-    const n = Math.min(this.wrote, this.count);
-    const start = (this.next - n + this.count) % this.count;
-    for (const at of this.list) {
-      at.clearUpdateRanges();
-      const head = Math.min(n, this.count - start);
-      at.addUpdateRange(start * at.itemSize, head * at.itemSize);
-      if (head < n) at.addUpdateRange(0, (n - head) * at.itemSize);
-      at.needsUpdate = true;
-    }
-    this.wrote = 0;
-  }
-}
 
 export function createWeapons({ scene, layout: first }) {
   let layout = first, now = 0, calm = false;
@@ -238,30 +182,6 @@ export function createWeapons({ scene, layout: first }) {
     shards.a.aSpin.setXYZW(i, ax / l, ay / l, az / l, rnd(22));
   }
 
-  // finale: a fixed chain, stepped from update so it needs no timers
-  let chain = -1, chainT = 0;
-  const CHAIN = 13;
-  function finaleBlast(n) {
-    const last = n === CHAIN - 1;
-    const z = last ? -30 : -rnd(44, 28);
-    const halfH = worldPerPx(layout, -z) * layout.height * 0.5;
-    const halfW = (halfH * layout.width) / layout.height;
-    const x = last ? 0 : ((n % 2 ? 1 : -1) * rnd(0.6, 0.16)) * halfW;
-    const up = worldPerPx(layout, -z) * layout.vanish.y; // sky above the vanishing point
-    const y = last ? up * 0.42 : rnd(0.78, 0.2) * up;
-    const size = halfH * (last ? 0.5 : rnd(0.26, 0.15)) * (calm ? 0.7 : 1);
-    c.setHex(HUES[n % HUES.length]);
-    burst(x, y, z, 0, size * 0.5, size * 1.5, 0, c, 2, last ? 1.1 : 0.8);
-    if (last) { c.setHex(HUES[3]); burst(x, y, z, 0, size * 0.5, size * 2.2, 0, c, 2, 1.4); }
-    const count = (last ? 90 : 46) * (calm ? 0.4 : 1);
-    for (let k = 0; k < count; k++) {
-      if (last) c.setHex(HUES[k % HUES.length]);
-      const a = Math.random() * Math.PI * 2, v = size * rnd(5.5, 1.5);
-      const r = size * (last ? 0.5 : 0.15); // start off-centre so the sparks never pile into one white disc
-      spark(x + Math.cos(a) * r, y + Math.sin(a) * r, z, Math.cos(a) * v, Math.sin(a) * v, rnd(size * 2), c, 0.2, rnd(1.1, 0.5), size * 0.035, 2.6);
-    }
-  }
-
   return {
     hit({ x, y, w, h, color, hand, heat = 0, endsWord }) {
       const z = -RANGE;
@@ -305,17 +225,10 @@ export function createWeapons({ scene, layout: first }) {
       for (let k = 0; k < (calm ? 4 : 9); k++) spark(x + rnd(0.1) * h, y + rnd(0.1) * h, z, rnd(2.4) * h, rnd(2.4, -1) * h, -rnd(26, 6), k % 3 ? c : DEAD, 0, rnd(0.5, 0.25), h * 0.028, 3);
     },
 
-    finale() { chain = 0; chainT = 0; },
-
     update(dt, t, s) {
       calm = !!s?.calm;
       now += dt;
       uNow.value = now;
-      if (chain >= 0) {
-        chainT += dt;
-        while (chain < CHAIN && chainT >= (chain / (CHAIN - 1)) ** 0.85 * 1.35) finaleBlast(chain++);
-        if (chain === CHAIN) chain = -1;
-      }
       beams.flush(now); bursts.flush(now); sparks.flush(now); shards.flush(now);
     },
     resize(next) { layout = next; },

@@ -402,12 +402,36 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       play([c], [thud], end, end + 0.23);
     },
 
+    /** A firework, some way off: a soft thump with a breath of crackle behind it. */
+    pop({ pan = 0, size = 1 } = {}) {
+      if (!ctx) return;
+      const t = ctx.currentTime + 0.05;
+      const place = ctx.createStereoPanner();
+      place.pan.value = clamp(pan, -1, 1) * 0.7;
+      place.connect(g.sfx);
+      const thump = gain(0, place), f = 74 + Math.random() * 26;
+      param(thump.gain, [[0, t], [0.17 * size, t + 0.005, 'lin'], [0.0005, t + 0.34, 'exp']]);
+      const o = osc('sine', f, thump);
+      param(o.frequency, [[f * 1.5, t], [f * 0.5, t + 0.26, 'exp']]);
+      const air = gain(0, place), band = filter('bandpass', 1300 + Math.random() * 900, 0.6, air);
+      param(air.gain, [[0, t], [0.05 * size, t + 0.006, 'lin'], [0.012, t + 0.12, 'exp'], [0.022 * size, t + 0.42, 'lin'], [0.0005, t + 0.95, 'exp']]);
+      play([o, noise(band)], [place, thump, air, band], t, t + 0.97);
+    },
+
     finale() {
       if (!ctx) return;
       const t = ctx.currentTime;
       if (session) closeSession(session, 0.7);
       const boom = t + 0.62;
-      session = openSession('bed', boom + 2.4);
+      session = openSession('bed', boom + 3.4);
+
+      // the engines open up as the nose lifts, and fall away with the air
+      const push = gain(0, g.sfx), roar = filter('lowpass', 90, 0.8, push), deep = gain(0.5, push);
+      param(push.gain, [[0, t + 0.25], [0.2, t + 1.5, 'lin'], [0.17, t + 3, 'lin'], [0, t + 5.6, 'lin']]);
+      param(roar.frequency, [[90, t + 0.25], [760, t + 1.9, 'exp'], [420, t + 3.2, 'exp'], [70, t + 5.6, 'exp']]);
+      const rumble = osc('sine', 38, deep);
+      param(rumble.frequency, [[34, t + 0.25], [58, t + 1.9, 'exp'], [30, t + 5.6, 'exp']]);
+      play([noise(roar), rumble], [push, roar, deep], t, t + 5.7);
 
       const rise = gain(0, g.music);
       param(rise.gain, [[0, t], [0.2, boom - 0.03, 'lin'], [0, boom + 0.02, 'lin']]);
@@ -419,7 +443,7 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       play([noise(sweep), o], [rise, sweep, up], t, boom + 0.03);
 
       const home = gain(1, g.music), homeWet = gain(1, g.hall); // start() fades these if you replay early
-      ending = [home, homeWet];
+      ending = [home, homeWet, push];
       // Home, in D major: the only F sharp in the score.
       const amp = gain(0, home);
       const wet = gain(0.5 * musicLevel, homeWet);
