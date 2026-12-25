@@ -184,6 +184,7 @@ if (part === 'guns') {
   await until(p, { index: 0, inRange: true });
   const codes = await codesOf(p), want = [];
   for (const c of ['KeyE', 'KeyU', 'KeyB', 'KeyY', 'KeyQ', 'KeyP']) { await p.keyboard.press(c); want.push(`dud${side(c)}`); } // W is wanted
+  await p.keyboard.press('Space'); want.push('dudR'); // nothing typed yet: the right thumb, though W is on the left
   let before = 'L';
   for (const c of codes) { // a space comes from the hand that did not just type
     if (c === 'Space') want.push(`hit${before === 'L' ? 'R' : 'L'}`); else { before = side(c); want.push(`hit${before}`); }

@@ -183,6 +183,11 @@ test('guns: the shot comes from the hand that presses the key, whatever key was 
     for (const c of right) assert.equal(handFor(seq, i, `Key${c}`), 'R');
     if (seq[i].code === 'Space') assert.equal(handFor(seq, i, 'Space'), fingerFor(seq, i).hand); // the thumb on screen
   }
+  // the wanted key has no say: swap it for one on either hand and every shot stays where it was
+  for (let i = 0; i < seq.length; i++) for (const k of KEYS) if (k.fires) {
+    const [l, r] = ['KeyF', 'KeyJ'].map((code) => handFor(seq.with(i, { ...seq[i], code }), i, k.code));
+    assert.ok(l === r && l === handFor(seq, i, k.code), `${k.code} pressed at ${i}`);
+  }
   for (const k of KEYS) if (k.fires) assert.match(handFor(seq, 0, k.code), /^[LR]$/, k.code);
   const s = buildSequence(['a j k']);
   assert.deepEqual([1, 2, 3, 4].map((i) => handFor(s, i, 'Space')), ['R', 'R', 'L', 'L']); // pressed again by mistake: same thumb
