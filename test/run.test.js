@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPose, fingerFor, restTip } from '../src/hud/hands.js';
+import { FINGERS, solveHand } from '../src/hud/hand-rig.js';
 import { KEYS, KEY, BOARD_W, computeLayout, keyInWorld, worldPerPx, RANGE } from '../src/layout.js';
 import { LEVEL, buildSequence } from '../src/level.js';
 import { Run } from '../src/run.js';
@@ -183,4 +184,45 @@ test('hands: a ship that has already crept closer does not make the finger jump'
   assert.deepEqual(f.tip, from);
   pose.update(1 / 60, job, 1);
   assert.ok(Math.abs(f.tip[0] - (KEY.KeyY.x + 0.5)) < 0.2 && Math.abs(f.tip[1] - (KEY.KeyY.y + 0.5)) < 0.2);
+});
+
+const rests = (hand) => FINGERS.map((f) => restTip(hand, f));
+const reach = (hand, finger, tip) => { const r = rests(hand); return solveHand(hand, r.map((p, i) => (FINGERS[i] === finger ? tip : p)), r); };
+const gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+test('hand rig: every reach ends on its key with the joints in order and none folded over', () => {
+  for (const s of new Set(buildSequence(LEVEL.lines).map((x) => x.code))) {
+    const key = KEY[s], hand = key.hand === 'B' ? 'L' : key.hand;
+    if (key.finger === 'thumb') continue;
+    const tip = [key.x + 0.57, key.y + 0.66], i = FINGERS.indexOf(key.finger);
+    const { joints, axis } = reach(hand, key.finger, tip).fingers[i];
+    assert.deepEqual(joints[3].map((v) => +v.toFixed(6)), tip.map((v) => +v.toFixed(6)), s);
+    const along = joints.map((p) => (p[0] - joints[0][0]) * axis[0] + (p[1] - joints[0][1]) * axis[1]);
+    for (let j = 1; j < 4; j++) assert.ok(along[j] - along[j - 1] > 0.2, `${s} joint ${j}: ${along}`);
+  }
+});
+
+test('hand rig: a far key straightens the finger and a near one curls it; middle curls most at rest, pinky least', () => {
+  for (const [hand, up, home, down, finger] of [['L', 'KeyE', 'KeyD', 'KeyC', 'middle'], ['R', 'KeyO', 'KeyL', 'Period', 'ring'], ['L', 'KeyR', 'KeyF', 'KeyV', 'index']]) {
+    const [a, b, c] = [up, home, down].map((k) => reach(hand, finger, [KEY[k].x + 0.57, KEY[k].y + 0.66]).fingers[FINGERS.indexOf(finger)].bend);
+    assert.ok(a < b && b < c, `${finger}: ${a} ${b} ${c}`);
+  }
+  const bends = solveHand('L', rests('L'), rests('L')).fingers.slice(0, 4).map((f) => f.bend);
+  assert.equal(Math.max(...bends), bends[2]);
+  assert.equal(Math.min(...bends), bends[0]);
+});
+
+test('hand rig: joints glide, never pop, as a fingertip crosses the board; the hands mirror', () => {
+  const start = restTip('L', 'index'), i = FINGERS.indexOf('index');
+  for (const code of ['KeyT', 'KeyB', 'KeyR', 'KeyV', 'KeyG']) {
+    const end = [KEY[code].x + 0.57, KEY[code].y + 0.66], steps = 200, stride = gap(start, end) / steps;
+    let last = null;
+    for (let n = 0; n <= steps; n++) {
+      const { joints } = reach('L', 'index', start.map((v, k) => v + (end[k] - v) * (n / steps))).fingers[i];
+      if (last) joints.forEach((p, j) => assert.ok(gap(p, last[j]) < stride * 4 + 1e-6, `${code} joint ${j} step ${n}: ${gap(p, last[j]) / stride}`));
+      last = joints;
+    }
+  }
+  const [l, r] = ['L', 'R'].map((h) => solveHand(h, rests(h), rests(h)));
+  l.fingers.slice(4).forEach((f) => f.joints.forEach(([x, y], j) => assert.ok(gap([13.5 - x, y], r.fingers[4].joints[j]) < 1e-6)));
 });
