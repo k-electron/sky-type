@@ -1,4 +1,5 @@
 import '@fontsource/saira/latin-300.css';
+import '@fontsource/saira/latin-400.css';
 import '@fontsource/saira/latin-500.css';
 import '@fontsource/saira/latin-600.css';
 import '@fontsource/geist-mono/latin-400.css';
@@ -60,6 +61,7 @@ function onEvent(type, e) {
     const hand = key.hand === 'B' ? (e.i % 2 ? 'L' : 'R') : key.hand;
     const endsWord = e.code === 'Space';
     weapons.hit({ ...p, color: key.color, hand, both: key.hand === 'B', heat: run.heat, endsWord });
+    environment.hit(key.color, run.heat);
     cockpit.recoil(hand);
     if (key.hand === 'B') cockpit.recoil(hand === 'L' ? 'R' : 'L');
     keyboard.press(e.code);

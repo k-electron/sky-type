@@ -66,7 +66,7 @@ export function createCockpit({ scene, layout }) {
     uniforms: { ...u, uBase: { value: new THREE.Color(r, g, b) }, uGloss: { value: gloss }, uShell: { value: shell } },
   });
   const shellMat = skin(0.020, 0.022, 0.026, 0.7, 1);
-  const gunMat = skin(0.050, 0.053, 0.060, 2.2, 0);
+  const gunMat = skin(0.105, 0.112, 0.126, 3.2, 0);
   const bores = { L: new THREE.MeshBasicMaterial({ color: 0 }), R: new THREE.MeshBasicMaterial({ color: 0 }) };
 
   const guns = { L: null, R: null };
@@ -163,7 +163,7 @@ export function createCockpit({ scene, layout }) {
         kick[h] *= Math.exp(-dt / 0.032);
         if (kick[h] < 0.004) kick[h] = 0;
         const g = guns[h], k = kick[h];
-        g.position.copy(g.userData.tip).addScaledVector(g.userData.back, k * 0.19);
+        g.position.copy(g.userData.tip).addScaledVector(g.userData.back, k * 0.07);
         u['uFlash' + h].value = k;
         bores[h].color.setRGB(0.05 + 1.5 * k, 0.055 + 1.5 * k, 0.065 + 1.5 * k);
       }

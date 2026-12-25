@@ -116,7 +116,7 @@ export class Run {
     const typical = means[means.length >> 1];
     return seen
       .map(([code, s]) => ({ code, cost: (s.time + 2 * typical) / (s.timed + 2) / typical }))
-      .filter((k) => k.cost > 1.2)
+      .filter((k) => k.cost > 1.2 && (k.cost - 1) * typical > 0.03) // under 30 ms is timing noise, not a habit
       .sort((a, b) => b.cost - a.cost)
       .slice(0, most)
       .map((k) => k.code);

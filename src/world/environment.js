@@ -49,28 +49,17 @@ void main() {
 
   // far skyline in two layers of mist, then the tower the pilot is headed for
   vec3 mass = mix(vec3(.011, .014, .019), vec3(.10, .062, .066), uDawn);
-  float body = 0.;
   for (int i = 0; i < 10; i++) {
     float f = float(i), r = hash1(f + 3.);
     float x = (f - 4.5) * .115 + (r - .5) * .06;
     float t = blade(q - vec2(x, 0.), .012 + .018 * hash1(f + 9.), .10 + .30 * r * r, aa);
     c = mix(c, mix(mass, c, .72), t * smoothstep(.0, .14, q.y));
-    body = max(body, t * .3);
   }
   float spire = blade(q, .030, .62, aa);
   c = mix(c, mix(mass, c, .38), spire * smoothstep(.0, .18, q.y));
-  body = max(body, spire * smoothstep(.0, .18, q.y));
   float rise = pow(max(0., .5 + .5 * sin(q.y * 9. - uTime * 1.3)), 8.);
   c += PALE * bar(q.x, .0009, aa) * step(.05, q.y) * (1. - smoothstep(.45, .62, q.y)) * (.10 + (.14 + .30 * uHeat) * rise + .5 * uDawn);
 
-  // the sun comes up behind the tower, which stays a silhouette against it
-  if (uDawn > .001) {
-    float r = length(q - SUN + vec2(0., .16 * (1. - uDawn)));
-    float low = smoothstep(.02, .20, q.y); // melts into the haze where the street ends
-    float disc = 1. - smoothstep(.185, .195, r);
-    c += vec3(1.5, 1.02, .56) * disc * uDawn * low * (1. - .85 * body);
-    c += vec3(.80, .42, .20) * exp(-max(r - .19, 0.) * 7.) * uDawn * low * (1. - .6 * body);
-  }
   gl_FragColor = vec4(grain(c), 1.);
 }`;
 
@@ -128,7 +117,7 @@ void main() {
   float aw = fwidth(vF.x) + .02;
   float seam = (1. - smoothstep(.16, .16 + aw, abs(mod(vF.x, 74.) - at))) * min(1., .30 / aw);
   float climb = pow(max(0., .5 + .5 * sin(vF.y * .035 - uTime * 1.9 + s * 30.)), 8.);
-  c += PALE * seam * step(.70, fract(s * 13.7)) * (1. - bridge) * (1. - roof) * (.26 + climb * (.25 + 1.0 * uHeat));
+  c += PALE * seam * step(.70, fract(s * 13.7)) * (1. - bridge) * (1. - roof) * (.26 + climb * (.25 + 1.8 * uHeat));
   // skybridges: a slim dark span with one lit edge
   float ay = fwidth(vF.y) + .02;
   c += PALE * bridge * (1. - roof) * (1. - smoothstep(.12, .12 + ay, abs(vTop - 4.2))) * min(1., .25 / ay) * .55;
@@ -173,12 +162,11 @@ void main() {
     float w = fwidth(vP.x) + .001, x = abs(vP.x);
     a = (1. - smoothstep(.10, .10 + w, x)) * min(1., .2 / w) + .10 * exp(-x * 2.4) * (1. - smoothstep(.35, .5, abs(u.x - .5)));
     a *= smoothstep(0., .25, u.y) * smoothstep(0., .08, 1. - u.y) * .8;
-  } else { // a curtain of fine vertical strands, each lit to its own slowly changing length
+  } else { // a curtain of fine vertical strands with slow waves of light falling through it
     float k = vP.x / .55, strand = floor(k), w = fwidth(k);
-    float reach = .15 + .8 * noise(vec2(strand * .16 + seed * 40., uTime * .22 + seed * 9.));
     float line = mix(1. - smoothstep(.10, .10 + w, abs(fract(k) - .5)), .26, smoothstep(.4, 1.1, w));
-    float tip = exp(-abs(1. - u.y - reach) * vSize.y * .8);
-    a = line * step(1. - reach, u.y) * (.14 + 1.1 * tip) * .38;
+    float wave = noise(vec2(strand * .11 + seed * 40., u.y * 2.4 + uTime * .35 + seed * 9.));
+    a = line * (.05 + .75 * smoothstep(.45, .95, wave)) * smoothstep(0., .45, u.y) * smoothstep(0., .12, 1. - u.y) * .5;
   }
   gl_FragColor = vec4(hue * a * fade * hush * (.8 + .5 * uHeat) * (1. - .55 * uDawn), 0.);
 }`;
@@ -230,12 +218,13 @@ void main() {
   vec2 w = vec2(vW.x, vW.z - uStreet);
   // wet ground: pale light from the mist, smeared towards the viewer
   float smear = noise(vec2(w.x * .10, w.y * .008)) * noise(vec2(w.x * .31 + 9., w.y * .014));
-  vec3 c = vec3(.0030, .0038, .0054) + vec3(.060, .074, .088) * smoothstep(.14, .62, smear);
+  vec3 c = vec3(.0030, .0038, .0054) + (vec3(.060, .074, .088) + uEcho * .34) * smoothstep(.14, .62, smear);
   // guide lines set into the road, one continuous hairline each
   float lane = abs(fract(w.x / 44. + .5) - .5) * 44., lw = fwidth(w.x);
-  c += PALE * (1. - smoothstep(.10, .10 + lw * 1.5, lane)) * min(1., .5 / lw) * .22;
+  c += PALE * (1. - smoothstep(.10, .10 + lw * 1.5, lane)) * min(1., .5 / lw) * (.22 + 1.5 * uHeat * pow(max(0., .5 + .5 * sin(w.y * .030)), 10.)); // on a streak, pulses race in from the horizon
   c *= quiet(q) * 1.3;
-  float fog = 1. - exp(-pow(max(d, 0.) * .0021, 1.2));
+  float fog = 1. - exp(-pow(max(d, 0.) * .0036, 1.15)), low = 1. - exp(-max(d, 0.) * .006); // the same mist as the towers' feet
+  fog += low * .6 * (1. - fog);
   gl_FragColor = vec4(mix(c, haze(q), clamp(fog, 0., 1.)), 1.);
 }`;
 
@@ -274,7 +263,7 @@ varying float vA;
 void main() {
   vec2 q = screenPos();
   vec3 c = mix(vec3(.17, .20, .23), vec3(.30, .35, .40), uHeat);
-  gl_FragColor = vec4(c * vA * mix(.07, 1., smoothstep(-.02, .32, q.y)) * smoothstep(.10, .55, length(q)) * (.34 + .36 * uStreak) * (1. - .8 * uDawn), 1.);
+  gl_FragColor = vec4(c * vA * mix(.07, 1., smoothstep(-.02, .32, q.y)) * smoothstep(.10, .55, length(q)) * (.30 + .30 * uStreak + .75 * uHeat * uHeat) * (1. - .8 * uDawn), 1.);
 }`;
 
 export function createEnvironment({ scene, layout }) {
@@ -283,7 +272,7 @@ export function createEnvironment({ scene, layout }) {
 
   const shared = {
     uAspect: { value: 1.6 }, uAxis: { value: 0 }, uTime: { value: 0 }, uSpeed: { value: 0.3 }, uHeat: { value: 0 }, uDawn: { value: 0 },
-    uScroll: { value: 0 }, uStreet: { value: 0 }, uRain: { value: 0 }, uStreak: { value: 0.3 },
+    uScroll: { value: 0 }, uStreet: { value: 0 }, uRain: { value: 0 }, uStreak: { value: 0.3 }, uEcho: { value: new THREE.Color(0) },
   };
   const make = (vertexShader, fragmentShader, extra = {}) => new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms: shared, ...extra });
   const add = (geo, mat, order) => {
@@ -420,15 +409,21 @@ export function createEnvironment({ scene, layout }) {
   scene.add(rays);
 
   let dawn = 0, dawning = false, bank = 0;
+  const echo = new THREE.Color(0), hue = new THREE.Color();
   const env = {
     resize(l) { shared.uAspect.value = l.width / l.height; shared.uAxis.value = 1 - 2 * (l.vanish.y / l.height); },
     celebrate() { dawning = true; },
+    /** A kill lights the wet street and the mist in its own colour, more so on a streak. */
+    hit(color, heat) { echo.lerp(hue.setHex(color).multiplyScalar(0.25 + 0.75 * heat), 0.5); },
     update(dt, t, s) {
       if (s.phase === 'intro' || s.phase === 'ready') dawning = false;
       dawn = Math.max(0, Math.min(1, dawn + (dawning ? dt / 2 : -dt / 0.7)));
       const v = 70 + 250 * s.speed + 110 * s.heat;
       shared.uTime.value = t;
       shared.uSpeed.value = s.speed;
+      echo.multiplyScalar(Math.exp(-dt * 1.6));
+      const k = Math.min(1, dt * 5), e = shared.uEcho.value; // eased, so fast typing glows instead of flickering
+      e.r += (echo.r - e.r) * k; e.g += (echo.g - e.g) * k; e.b += (echo.b - e.b) * k;
       shared.uHeat.value += (s.heat - shared.uHeat.value) * Math.min(1, dt * 2.5);
       shared.uDawn.value = dawn * dawn * (3 - 2 * dawn);
       rays.visible = dawn > 0;

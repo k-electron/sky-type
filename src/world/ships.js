@@ -24,7 +24,7 @@ void main() {
 }`;
 
 const hullFrag = /* glsl */ `
-uniform vec3 uHue; uniform float uFar, uFade, uDock, uTime, uSeed; uniform vec2 uSize;
+uniform vec3 uHue; uniform float uGhost, uFar, uFade, uDock, uTime, uSeed; uniform vec2 uSize;
 varying vec3 vN; varying vec3 vP; varying vec3 vW; varying float vM;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1)) + uSeed) * 43758.5453); }
 float sq(float x) { return x * x; }
@@ -61,7 +61,9 @@ void main() {
   vec3 win = hull + mix(uHue, vec3(1.), .25) * max(on, uFar * .5) * .8;
 
   vec3 col = vM < .5 ? hull : vM < 1.5 ? trim : vM < 2.5 ? hot : win;
-  gl_FragColor = vec4(col, uFade);
+  // a waiting carrier is only its light lines, so the home row stays clear behind it
+  float solid = mix(1., vM < .5 || vM > 2.5 ? .07 : .30, uGhost);
+  gl_FragColor = vec4(col, uFade * solid);
 }`;
 
 // Ribbons lie along the line of travel, edge-on to the radius, so in perspective they
@@ -94,7 +96,7 @@ export function createFleet({ scene }) {
   scene.add(root);
 
   const hullMat = new THREE.ShaderMaterial({ vertexShader: hullVert, fragmentShader: hullFrag, transparent: true, side: THREE.DoubleSide,
-    uniforms: { uHue: { value: null }, uFar: { value: 0 }, uFade: { value: 1 }, uDock: { value: 0 }, uTime: { value: 0 }, uSeed: { value: 0 }, uSize: { value: null }, uTurn: { value: null } } });
+    uniforms: { uHue: { value: null }, uFar: { value: 0 }, uFade: { value: 1 }, uGhost: { value: 0 }, uDock: { value: 0 }, uTime: { value: 0 }, uSeed: { value: 0 }, uSize: { value: null }, uTurn: { value: null } } });
   const laneMat = new THREE.ShaderMaterial({ vertexShader: laneVert, fragmentShader: laneFrag, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
     uniforms: { uHue: { value: null }, uAt: { value: null }, uNear: { value: RANGE }, uLong: { value: 40 }, uWide: { value: 0.05 }, uPower: { value: 0 }, uTime: { value: 0 }, uTrail: { value: 0 } } });
 
@@ -174,7 +176,8 @@ export function createFleet({ scene }) {
     const fade = 1 - THREE.MathUtils.smoothstep(ahead, FARTHEST - 0.9, FARTHEST);
     // Waiting its turn, the carrier spans half a row of keys someone may be hunting through: ghost it.
     const waiting = w > h * 3 ? THREE.MathUtils.smoothstep(ahead, 0.05, 0.45) * (1 - THREE.MathUtils.smoothstep(ahead, 1.2, 2)) : 0;
-    s.u.uFade.value = fade * (1 - 0.68 * waiting);
+    s.u.uFade.value = fade;
+    s.u.uGhost.value = waiting;
     s.mesh.visible = true;
 
     const tr = s.trail.material.uniforms;
@@ -183,7 +186,7 @@ export function createFleet({ scene }) {
     tr.uNear.value = depth + h * 0.9;
     tr.uLong.value = 1.55;
     tr.uWide.value = Math.min(w, h * 1.6) * 0.17;
-    tr.uPower.value = 0.55 * fade * free;
+    tr.uPower.value = 0.55 * fade * free * (1 - 0.7 * waiting);
     s.trail.visible = tr.uPower.value > 0.01;
   }
 

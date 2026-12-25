@@ -5,8 +5,9 @@ export const COMMON = /* glsl */ `
 float fall(float a, float b, float x) { return 1. - smoothstep(a, b, x); } // 1 to 0; smoothstep itself needs a < b
 precision highp float;
 uniform float uAspect, uAxis, uTime, uSpeed, uHeat, uDawn;
+uniform vec3 uEcho; // light left in the mist by the last hits
 varying vec4 vClip;
-const vec2 SUN = vec2(0., .155);
+const vec2 SUN = vec2(0., .32);
 
 float hash1(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
 float hash2(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -38,15 +39,19 @@ vec3 haze(vec2 q) {
   // light trapped in the mist at the end of the street, mostly above the vanishing point
   vec2 g = (q - vec2(0., .10)) * vec2(1.05, 1.9);
   float glow = exp(-dot(g, g) * 4.2);
-  c += vec3(.180, .203, .234) * glow * mix(.22, 1., smoothstep(-.06, .16, q.y)) * (.80 + .45 * uHeat);
+  c += vec3(.180, .203, .234) * glow * mix(.22, 1., smoothstep(-.06, .16, q.y)) * (.80 + .55 * uHeat);
+  c += uEcho * exp(-dot(q * vec2(.8, 1.5), q * vec2(.8, 1.5)) * 2.2) * mix(.25, 1., smoothstep(-.06, .16, q.y)) * .32;
   c += vec3(.012, .016, .021) * exp(-abs(q.y - .06) * 3.6);
   // dawn: soft gold at the sun, rose-grey above it, slate overhead and out at the sides
   vec2 sq = q - SUN;
   float far = length(sq * vec2(.72, 1.));
   vec3 d = mix(vec3(.72, .36, .17), vec3(.27, .15, .15), smoothstep(.05, .60, far));
   d = mix(d, vec3(.055, .062, .088), smoothstep(.40, 1.25, far));
-  d += vec3(.80, .46, .20) * exp(-far * far * 9.);
+  d += vec3(.42, .24, .11) * exp(-far * far * 9.);
   d *= mix(.14, 1., smoothstep(-.42, .10, q.y));
+  // The sun is part of the mist, so far scenery melts into it instead of cutting it into blocks.
+  float r2 = length(sq + vec2(0., .22 * (1. - uDawn)));
+  d += (vec3(1.0, .72, .42) * (1. - smoothstep(.115, .175, r2)) + vec3(.55, .30, .14) * exp(-r2 * 6.)) * smoothstep(-.02, .16, q.y);
   return mix(c, d, uDawn * .9);
 }
 `;
