@@ -8,7 +8,7 @@ import { mkdir } from 'node:fs/promises';
 const url = process.env.URL ?? 'http://127.0.0.1:5173';
 const [, , out, part] = process.argv;
 const SIZES = { '1024x600': [1024, 600, 1], '1280x720': [1280, 720, 2], '1920x1080': [1920, 1080, 1] };
-const PARTS = [...Object.keys(SIZES), 'rules', 'guns', 'assists', 'finish'];
+const PARTS = [...Object.keys(SIZES), 'rules', 'guns', 'assists', 'launch', 'finish'];
 if (!part) {
   const codes = await Promise.all(PARTS.map((name) => new Promise((done) => {
     let text = '';
@@ -193,6 +193,28 @@ if (part === 'guns') {
   await until(p, { phase: 'done' });
   const got = await p.evaluate(() => window.__guns), bad = want.map((w, i) => (w === got[i] ? '' : `${i}: ${got[i]} not ${w}`)).filter(Boolean);
   ok('every shot leaves the gun of the hand that pressed', got.length === want.length && !bad.length, `${got.length} shots ${bad.slice(0, 4).join(', ')}`);
+  ok('no browser errors', !p.errors.length, p.errors.slice(0, 3).join(' | '));
+}
+
+// Someone who types from the instant they launch, without waiting for a ship to arrive.
+if (part === 'launch') {
+  const p = await open({ width: 1280, height: 720 });
+  const codes = await codesOf(p);
+  await p.keyboard.press('Space');
+  await p.keyboard.press('Space'); // a double tap
+  await burst(p, codes, 0, 40, 80); // 150 wpm
+  await frames(p, 4);
+  let s = await state(p);
+  ok('150 wpm from the first instant: every key counts', s.index >= 39 && s.duds === 0, `ship ${s.index} of 40, ${s.duds} misses`);
+  await p.keyboard.press('Escape');
+  await p.click('[data-do=restart]');
+  await p.keyboard.press(codes[0]);
+  await p.keyboard.press('KeyP');
+  await frames(p, 25);
+  s = await state(p);
+  ok('after a restart too, and once begun a wrong key is a miss', s.index === 1 && s.duds === 1);
+  const watch = await p.evaluate(() => window.__watch);
+  ok('one ship in range at most', watch.maxInRange === 1 && watch.past === 0, `${watch.frames} frames`);
   ok('no browser errors', !p.errors.length, p.errors.slice(0, 3).join(' | '));
 }
 

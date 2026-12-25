@@ -63,7 +63,7 @@ function onEvent(type, e) {
     const p = keyInWorld(layout, e.code);
     const hand = handFor(seq, e.i, e.code);
     const endsWord = e.code === 'Space', color = assists.paint(key.color);
-    fleet.shatter({ ...p, i: e.i, code: e.code, color: key.color, from: muzzle(layout, hand), heat: run.heat, rhythm: run.rhythm });
+    fleet.shatter({ ...p, i: e.i, code: e.code, color: key.color, from: muzzle(layout, hand), heat: run.heat, rhythm: Math.min(run.rhythm, run.pace) });
     weapons.hit({ ...p, color, hand, heat: run.heat, endsWord });
     environment.hit(color, run.heat);
     cockpit.recoil(hand);
@@ -219,8 +219,9 @@ function stepFrame(dt, wall = dt) {
     if (!resultsUp) assists.update(dt, run.head, calm);
     boot = Math.min(1, boot + dt / 1.1);
     if (run.phase === 'done') { doneT += dt; if (doneT > 2.4 && !resultsUp) showResults(); }
-    const want = run.phase === 'ready' ? 0.25 : run.phase === 'done' ? 1 : 0.4 + 0.6 * run.heat;
-    speed += (want - speed) * Math.min(1, dt * 1.5);
+    const surge = run.phase === 'playing' && run.pending ? Math.min(1, run.speed / 40) : 0; // the city goes by faster while the convoy catches up
+    const want = run.phase === 'ready' ? 0.25 : run.phase === 'done' ? 1 : 0.4 + 0.6 * Math.max(run.heat, surge);
+    speed += (want - speed) * Math.min(1, dt * (surge ? 5 : 1.5));
     lean *= Math.exp(-dt * 2.2);
     shake = Math.max(0, shake - dt * 2.6);
     audio.update({ heat: run.heat, rhythm: run.rhythm, phase: run.phase });

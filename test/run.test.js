@@ -100,15 +100,41 @@ test('queued shots keep up even at 15 frames a second', () => {
   assert.equal(run.phase, 'done');
 });
 
-test('typing ahead during the last of the fly-in is kept, whole word and all', () => {
+test('typing counts from the moment of launch, and wrong keys only once a right one has landed', () => {
   const run = new Run(seqOf('wake up'));
   run.start();
-  while (run.front < -0.9) run.update(1 / 60);
-  for (const c of ['KeyW', 'KeyA', 'KeyK', 'KeyX', 'KeyE']) run.press(c);
-  for (let i = 0; i < 120; i++) run.update(1 / 60);
-  assert.equal(run.head, 4);
-  assert.equal(run.duds, 0);
+  for (const c of ['Space', 'KeyX']) assert.equal(run.press(c), 'ignored'); // a double tap on launch
+  for (const c of ['KeyW', 'KeyA', 'KeyK']) assert.equal(run.press(c), 'queued');
+  assert.equal(run.press('KeyX'), 'dud');
+  assert.equal(run.press('KeyE'), 'queued');
+  let t = 0;
+  while (run.head < 1) { run.update(1 / 60); t += 1 / 60; }
+  assert.ok(t < 0.35, `first kill after ${t}`);
+  while (run.head < 4) { run.update(1 / 60); t += 1 / 60; }
+  assert.ok(t < 0.45, `caught up after ${t}`);
+  assert.equal(run.duds, 1);
   assert.equal(run.perKey.KeyA.hits, 1);
+});
+
+test('however fast the typist, from launch on, shots stay close behind the keys and the convoy never jumps or goes back', () => {
+  for (const [wpm, most] of [[60, 0.2], [150, 0.2], [300, 0.2], [500, 0.2]]) for (const fps of [120, 60, 30]) {
+    const kills = [], run = new Run(buildSequence(LEVEL.lines), (type, e) => type === 'kill' && (kills[e.i] = t));
+    const pressed = [], gap = 12 / wpm;
+    let t = 0, last = run.front, fastest = 0;
+    run.start();
+    while (run.phase !== 'done' && t < 300) {
+      while (pressed.length < run.seq.length && t >= pressed.length * gap) { assert.equal(run.press(run.seq[pressed.length].code) === 'dud', false); pressed.push(t); }
+      run.update(1 / fps); t += 1 / fps;
+      assert.ok(run.front >= last - 1e-9 && run.front <= run.head);
+      fastest = Math.max(fastest, run.front - last); last = run.front;
+    }
+    const late = kills.map((k, i) => k - pressed[i]);
+    assert.equal(run.head, run.seq.length); assert.equal(run.duds, 0);
+    assert.ok(Math.max(...late) < most, `${wpm} wpm ${fps} fps: worst ${Math.max(...late)}`);
+    assert.ok(Math.max(...late.slice(20)) < (wpm >= 300 ? 0.125 : 0.05), `${wpm} wpm ${fps} fps settled: ${Math.max(...late.slice(20))}`);
+    assert.ok(fastest <= 60 / fps + 1e-6, `moved ${fastest} places in a frame`);
+    assert.ok(run.wpm < wpm * 1.03, `${wpm} typed, ${run.wpm} shown`); // an early start must not flatter the score
+  }
 });
 
 test('the clock counts real time even when ship movement is clamped', () => {

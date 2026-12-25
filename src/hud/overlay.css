@@ -12,6 +12,7 @@ html, body { height: 100%; overflow: hidden; background: var(--void); color: var
 
 .top { position: absolute; left: 0; right: 0; top: 0; padding: calc(var(--u) * .42) calc(var(--u) * .7); display: grid;
   grid-template-columns: 1fr auto 1fr; align-items: start; gap: calc(var(--u) * .6); transition: opacity .35s; }
+.strip:not(.off) { transition-duration: .08s; } /* there to be read the moment you launch */
 .off { opacity: 0; }
 .stat { font-variant-numeric: tabular-nums; line-height: 1; text-shadow: 0 0 12px #000c; }
 .stat b { font-weight: 400; font-size: calc(var(--u) * .82); display: block; }

@@ -304,7 +304,7 @@ export function createFleet({ scene }) {
       u.uLegend.value = legendNow;
       u.uAt.value.set(x, y, -RANGE);
       u.uPush.value.set(x - from.x, y - from.y, 0).normalize(); // across the screen: the depth is dealt with apart
-      u.uLife.value = (wide ? 0.66 : 0.58) * THREE.MathUtils.clamp(rhythm / 0.26, 0.6, 1);
+      u.uLife.value = (wide ? 0.66 : 0.58) * THREE.MathUtils.clamp(rhythm / 0.26, 0.35, 1);
       u.uSpread.value = wide ? 0.035 : 0.0001; // the carrier goes from the middle outwards
       u.uForce.value = (wide ? 1.1 : 1) * (1 + 0.25 * heat) * (calmNow ? 0.6 : 1);
     },
