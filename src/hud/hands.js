@@ -126,11 +126,17 @@ void main() {
     bone[i] = max(stroke(line) * hole, rings);
     washA[i] = (1. - smoothstep(-.05, .02, f[i])) * pow(along / weight, 1.6) * uGlow[i];
   }
-  for (int i = 0; i < 5; i++) { // the colour stops where the next finger begins
-    if (i > 0 && i < 4) washA[i] *= smoothstep(-.02, .02, f[i - 1] - f[i]);
-    if (i < 3) washA[i] *= smoothstep(-.02, .02, f[i + 1] - f[i]);
-    wash[i] = uHue[i] * washA[i];
+  // Where two fingers overlap they meet halfway, unless one is at work: that one lies on top.
+  float seam[3]; float own[5];
+  for (int i = 0; i < 5; i++) own[i] = 1.;
+  for (int i = 0; i < 3; i++) {
+    float g = uGlow[i] - uGlow[i + 1];
+    seam[i] = mix((f[i] - f[i + 1]) * .5, g > 0. ? f[i] : -f[i + 1], abs(g)); // below 0 is finger i's side
+    float both = 1. - smoothstep(0., .04, max(f[i], f[i + 1]));
+    own[i] *= 1. - both * smoothstep(-.01, .01, seam[i]);
+    own[i + 1] *= 1. - both * smoothstep(-.01, .01, -seam[i]);
   }
+  for (int i = 0; i < 5; i++) { washA[i] *= own[i]; wash[i] = uHue[i] * washA[i]; }
 
   // fingers grow out of the hand with a small rounded web; the thumb stands apart and passes underneath
   float top = palm, touch = 0.;
@@ -141,7 +147,7 @@ void main() {
       hold = min(hold, patchOf(vP, k, mix(k, uJoint[j * 4 + 1], .42), mix(n, uJoint[j * 4 + 5], .42), n, .10));
       hold = min(hold, patchOf(vP, k, n, uWrist + (n - uJoint[4]) * .6, uWrist + (k - uJoint[4]) * .6, .10));
       // two fingers pressed together share one line, down to the web
-      if (j == i) touch = max(touch, stroke((f[j] - f[j + 1]) * .5) * (1. - smoothstep(0., 1.5 / uU, max(f[j], f[j + 1]))) * smoothstep(-.40, .05, hold));
+      if (j == i) touch = max(touch, stroke(seam[j]) * (1. - smoothstep(0., 1.5 / uU, max(f[j], f[j + 1]))) * smoothstep(-.40, .05, hold));
     }
     top = min(top, smin(f[i], hold, .34));
   }
@@ -158,7 +164,7 @@ void main() {
   float marks = 0., bones = 0.;
   vec3 col = vec3(0.); float glow = 0.;
   for (int i = 0; i < 5; i++) {
-    float seen = i == 4 ? over : 1.;
+    float seen = i == 4 ? over : own[i];
     vec2 ax = uNail[i].xy, tip = uJoint[i * 4 + 3], q = vP - tip;
     float r = uR[i].w;
     q = vec2(dot(q, vec2(-ax.y, ax.x)), dot(q, ax)) / r;
