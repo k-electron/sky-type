@@ -45,9 +45,18 @@ const rows = await p.evaluate(async () => {
     }
     run.press(run.expected.code);
   }
+  // once the level has drained the colours, no ship may give its finger away
+  let guard = 0;
+  while (run.head < 190 && guard++ < 9000) { stepFrame(1 / 60); if (run.inRange) run.press(run.expected.code); }
+  for (let i = 0; i < 90; i++) stepFrame(1 / 60);
+  window.__sky.redraw();
+  g.drawImage(canvas, 0, 0);
+  const px = g.getImageData(0, 0, copy.width, copy.height).data, ss = [];
+  for (let i = 0; i < px.length; i += 4) { const [, s, v] = hsv(px[i], px[i + 1], px[i + 2]); if (v > 0.2) ss.push(s); }
+  out['drained'] = { grey: ss.sort((a, b) => a - b)[Math.floor(ss.length * 0.99)], n: ss.length };
   return out;
 });
 let bad = 0;
-for (const [id, r] of Object.entries(rows).sort()) { const ok = Math.abs(r.off) <= 12 && r.sat >= 0.45; if (!ok) bad++; console.log(ok ? 'ok  ' : 'FAIL', id, JSON.stringify(r)); }
+for (const [id, r] of Object.entries(rows).sort()) { const ok = id === 'drained' ? r.n > 200 && r.grey < 0.3 : Math.abs(r.off) <= 12 && r.sat >= 0.45; if (!ok) bad++; console.log(ok ? 'ok  ' : 'FAIL', id, JSON.stringify(r)); }
 await browser.close();
 process.exitCode = bad ? 1 : 0;

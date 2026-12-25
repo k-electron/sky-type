@@ -8,9 +8,10 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { computeLayout, keyInWorld, depthAt, FOV, KEY } from './layout.js';
+import { computeLayout, keyInWorld, depthAt, muzzle, FOV, KEY } from './layout.js';
 import { LEVEL, buildSequence } from './level.js';
 import { Run } from './run.js';
+import { createAssists } from './assists.js';
 import { createKeyboardHud } from './hud/keyboard.js';
 import { fingerFor, handFor } from './hud/hands.js';
 import { createOverlay } from './hud/overlay.js';
@@ -44,6 +45,7 @@ const cockpit = createCockpit({ scene, camera, renderer, layout });
 const fleet = createFleet({ scene, camera, renderer, layout });
 const weapons = createWeapons({ scene, camera, renderer, layout });
 const audio = createAudio();
+const assists = createAssists(LEVEL.assists, seq, (cues) => audio.fail({ seconds: Math.max(...cues.map((c) => c.flicker)), deep: cues.some((c) => c.name !== 'colour') }));
 const keyboard = await createKeyboardHud({ canvas: document.querySelector('#hud') });
 
 // ---- game ----
@@ -60,9 +62,10 @@ function onEvent(type, e) {
     const key = KEY[e.code];
     const p = keyInWorld(layout, e.code);
     const hand = handFor(seq, e.i, e.code);
-    const endsWord = e.code === 'Space';
-    weapons.hit({ ...p, color: key.color, hand, heat: run.heat, endsWord });
-    environment.hit(key.color, run.heat);
+    const endsWord = e.code === 'Space', color = assists.paint(key.color);
+    fleet.shatter({ ...p, i: e.i, code: e.code, color: key.color, from: muzzle(layout, hand), heat: run.heat, rhythm: run.rhythm });
+    weapons.hit({ ...p, color, hand, heat: run.heat, endsWord });
+    environment.hit(color, run.heat);
     cockpit.recoil(hand);
     keyboard.press(e.code);
     audio.hit({ heat: run.heat, streak: e.streak, pan: (p.x / 8), endsWord, char: e.char, index: e.i, last: e.last });
@@ -88,6 +91,8 @@ function onEvent(type, e) {
 
 function newRun() {
   run = new Run(seq, onEvent);
+  if (assists.keyboard < 1) boot = 0; // power comes back the way it first came on
+  assists.reset();
   keyboard.setHeat(null);
   resultsUp = false;
   ghostAt = 0;
@@ -112,6 +117,8 @@ function setPaused(p) {
 
 function showResults() {
   resultsUp = true;
+  if (assists.keyboard < 1) boot = 0;
+  assists.restore(); // the keyboard is where the slow keys are shown
   const wpm = run.wpm;
   const slow = run.slowKeys();
   const heat = Object.fromEntries(Object.keys(KEY).map((c) => [c, [0x4a5878, 0.02]])); // keys the level never used
@@ -189,7 +196,7 @@ function convoy() {
   const to = Math.min(seq.length - 1, Math.floor(run.front) + LOOKAHEAD);
   for (let i = from; i <= to; i++) {
     const s = seq[i], ahead = run.ahead(i);
-    out.push({ i, char: s.char, code: s.code, ahead, depth: depthAt(ahead), ...keyInWorld(layout, s.code), color: KEY[s.code].color, inRange: run.inRange && i === run.head });
+    out.push({ i, char: s.char, code: s.code, ahead, depth: depthAt(ahead), ...keyInWorld(layout, s.code), color: KEY[s.code].color, shown: assists.paint(KEY[s.code].color), inRange: run.inRange && i === run.head });
   }
   return out;
 }
@@ -209,6 +216,7 @@ function stepFrame(dt, wall = dt) {
   if (!paused) {
     clock += dt;
     run.update(dt, wall);
+    if (!resultsUp) assists.update(dt, run.head, calm);
     boot = Math.min(1, boot + dt / 1.1);
     if (run.phase === 'done') { doneT += dt; if (doneT > 2.4 && !resultsUp) showResults(); }
     const want = run.phase === 'ready' ? 0.25 : run.phase === 'done' ? 1 : 0.4 + 0.6 * run.heat;
@@ -222,7 +230,7 @@ function stepFrame(dt, wall = dt) {
   }
   if (!paused || dirty) {
     const step = paused ? 0 : dt;
-    const s = { speed, heat: run.heat, lean, phase: run.phase, calm };
+    const s = { speed, heat: run.heat, lean, phase: run.phase, calm, paint: assists.paint, legend: assists.keyboard };
     environment.update(step, clock, s);
     cockpit.update(step, clock, s);
     fleet.update(step, clock, convoy(), s);
@@ -237,15 +245,15 @@ function stepFrame(dt, wall = dt) {
     handsShown += (want - handsShown) * Math.min(1, dt * 5);
   }
   keyboard.update(paused ? 0 : dt, clock, {
-    hands: { job: head ? { id: run.head, code: head.code, ...fingerFor(seq, run.head) } : null, show: handsShown },
+    hands: { job: head ? { id: run.head, code: head.code, ...fingerFor(seq, run.head) } : null, show: handsShown * assists.hands },
     targetCode: run.inRange ? head?.code : null,
     nearCode: head && !run.inRange ? head.code : null,
     nearness: head ? Math.max(0, 1 - (run.head - run.front)) : 0,
-    boot, dim: paused ? 0.45 : 1,
+    boot, dim: paused ? 0.45 : 1, power: assists.keyboard,
   });
   const racing = best && (run.phase === 'playing' || run.phase === 'done');
   while (racing && best.kills[ghostAt] <= run.time) ghostAt++;
-  overlay.update(run, racing ? ghostAt : null);
+  overlay.update(run, racing ? ghostAt : null, assists.paint);
 }
 
 function frame() {
@@ -278,5 +286,5 @@ renderer.setAnimationLoop(frame);
 
 if (import.meta.env.DEV) {
   window.render_game_to_text = () => JSON.stringify({ phase: run.phase, index: run.head, inRange: run.inRange, duds: run.duds, streak: run.streak, paused, results: resultsUp, expected: run.expected?.code ?? null });
-  window.__sky = { get run() { return run; }, get layout() { return layout; }, get scale() { return scale; }, camera, scene, renderer, fleet, hands: keyboard.hands, weapons, seq, convoy, stepFrame, redraw: () => composer.render(0), THREE };
+  window.__sky = { assists, get run() { return run; }, get layout() { return layout; }, get scale() { return scale; }, camera, scene, renderer, fleet, hands: keyboard.hands, weapons, seq, convoy, stepFrame, redraw: () => composer.render(0), THREE };
 }

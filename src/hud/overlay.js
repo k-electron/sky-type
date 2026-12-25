@@ -66,7 +66,8 @@ export function createOverlay(root, { level, on }) {
     setting(which, isOn) {
       root.querySelector(`[data-do=${which}]`).textContent = `${which === 'mute' ? 'Sound' : 'Shake'}: ${isOn ? 'on' : 'off'}`;
     },
-    update(run, ghostAt) {
+    /** paint: finger colour as drawn right now, which a level may drain to grey. */
+    update(run, ghostAt, paint = (c) => c) {
       const cur = Math.min(run.head + run.pending, run.seq.length - 1);
       const n = lineOf[cur];
       showLine(n);
@@ -78,8 +79,9 @@ export function createOverlay(root, { level, on }) {
           const done = i < cur || run.phase === 'done';
           s.className = i === cur && !done ? 'now' : `${done ? 'done' : ''}${run.dudAt.has(i) ? ' slip' : ''}`;
         });
-        $('line').style.setProperty('--now', hex(KEY[run.seq[cur].code].color));
       }
+      const now = hex(paint(KEY[run.seq[cur].code].color));
+      if (last.now !== now) $('line').style.setProperty('--now', (last.now = now));
       set('wpm', String(run.head > 4 ? Math.round(run.wpm) : 0));
       set('streak', String(run.streak));
       $('bar').style.transform = `scaleX(${run.progress})`;

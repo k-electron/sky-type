@@ -85,7 +85,7 @@ void main() {
     float d = box(vP, vSize.xy * .5 + grow, unit * .1 + grow * .8);
     float ring = exp(-sq(d / (unit * .055))) * pow(left, 1.6);
     float flash = pow(max(0., 1. - vAge * 3.6), 2.) * smoothstep(unit * .12, -unit * .45, box(vP, vSize.xy * .5, unit * .1));
-    col = vHue.rgb * ring * 1.5 + mix(vHue.rgb, vec3(1.), .55) * flash * vSize.w;
+    col = vHue.rgb * ring * .8 + mix(vHue.rgb, vec3(1.), .55) * flash * vSize.w;
   } else if (vHue.a < 1.5) {
     float d = length(vP) - (unit * .16 + grow);
     float broken = step(0., sin(atan(vP.y, vP.x) * 7. + 2.));
@@ -107,7 +107,7 @@ void main() {
   if (k < 0. || k >= 1.) { gl_Position = vec4(2., 2., 2., 1.); return; }
   vUv = vec2(position.x * 2., position.y + .5);
   vCol = mix(aHue.rgb, vec3(1.), aHue.a * (1. - k)) * (1. - k * k) * 1.7;
-  gl_Position = line(at(max(0., s - .028)), at(s), vUv.y, vUv.x, aLife.z * .3, aLife.z * (1. - .6 * k));
+  gl_Position = line(at(max(0., s - (aLife.y > .45 ? .075 : .028))), at(s), vUv.y, vUv.x, aLife.z * .3, aLife.z * (1. - .6 * k));
 }`;
 const sparkFrag = /* glsl */ `
 varying vec3 vCol; varying vec2 vUv;
@@ -271,18 +271,25 @@ export function createWeapons({ scene, layout: first }) {
 
       const ease = calm ? 0.55 : 1;
       const life = 0.34;
-      burst(x, y, z, w, h, h * (0.34 + 0.2 * heat) * ease, calm ? 0.3 : 1.1, c, 0, 0.26);
+      burst(x, y, z, w, h, h * (0.34 + 0.2 * heat) * ease, calm ? 0.05 : 0.1, c, 0, 0.26);
       const across = w / h;
-      const pieces = Math.round((across > 3 ? 30 : 9 + 4 * heat) * (calm ? 0.6 : 1));
+      const pieces = Math.round((across > 3 ? 12 : 4 + 3 * heat) * (calm ? 0.5 : 1)); // splinters: the ship's own parts are thrown by the fleet
       for (let k = 0; k < pieces; k++) {
         const ox = rnd(0.42), oy = rnd(0.42);
         shard(x + ox * w, y + oy * h, z + rnd(0.3) * h, (ox * (across > 3 ? 7 : 11) + rnd(2)) * h * ease, (oy * 11 + rnd(2) + 1) * h * ease, rnd(5, 0) * h * ease,
-          c, rnd(life, 0.2), h * rnd(0.3, 0.13));
+          c, rnd(life, 0.2), h * rnd(0.15, 0.07));
       }
       const count = Math.round((across > 3 ? 54 : 16 + 20 * heat) * (calm ? 0.5 : 1));
       for (let k = 0; k < count; k++) {
         const a = Math.random() * Math.PI * 2, v = h * rnd(17, 5) * ease;
         spark(x + rnd(0.4) * w, y + rnd(0.3) * h, z, Math.cos(a) * v, Math.sin(a) * v, rnd(4) * h, c, 0.8, rnd(life, 0.16), h * 0.032);
+      }
+      // a few burning bits arc further out, trailing, thrown on by the shot
+      const from = muzzle(layout, hand), away = Math.hypot(x - from.x, y - from.y) || 1;
+      const bits = Math.round((across > 3 ? 14 : 5 + 5 * heat) * (calm ? 0.4 : 1));
+      for (let k = 0; k < bits; k++) {
+        const a = Math.random() * Math.PI * 2, v = h * rnd(11, 5) * ease;
+        spark(x + rnd(0.4) * w, y + rnd(0.25) * h, z, Math.cos(a) * v + ((x - from.x) / away) * h * 5, Math.sin(a) * v + ((y - from.y) / away) * h * 5 + h * 2, -rnd(8, 1) * h, c, 0.55, rnd(0.75, 0.46), h * 0.045, 3.4);
       }
     },
 

@@ -1,6 +1,8 @@
 // All sound is synthesized here. The score is D minor at 104 bpm. Shots take their pitch
 // from whatever chord is sounding, so typing plays a line over the music.
 
+import { FLICKER } from './assists.js';
+
 const MUTE_KEY = 'sky-type:muted';
 const BPM = 104;
 const STEP = 60 / BPM / 4; // a sixteenth
@@ -377,6 +379,27 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       play([a, b, lfo, noise(fizz)], [place, amp, tone, chop, fizz], t, t + 0.31);
       session?.bus.gain.setTargetAtTime(0.72, t, 0.03);
       session?.bus.gain.setTargetAtTime(1, t + 0.18, 0.25);
+    },
+
+    /** Power failing over `seconds`: a hum that sags with every dip of the flicker, then a dull clunk. */
+    fail({ seconds = 1.2, deep = true } = {}) {
+      if (!ctx) return;
+      const t = ctx.currentTime, len = Math.max(0.3, seconds), f = deep ? 98 : 196;
+      const amp = gain(0, g.sfx), tone = filter('lowpass', 900, 3, amp);
+      const a = osc('sawtooth', f, tone), b = osc('square', f * 1.005, tone);
+      for (const [k, v] of FLICKER) {
+        const at = t + 0.01 + k * len;
+        param(amp.gain, [[0.012 + 0.055 * v * (1 - k * 0.5), at, 'lin']]);
+        param(tone.frequency, [[180 + 700 * v, at, 'lin']]);
+        for (const o of [a, b]) param(o.frequency, [[f * (0.5 + 0.5 * v), at, 'lin']]);
+      }
+      param(amp.gain, [[0, t + len + 0.08, 'lin']]);
+      play([a, b], [amp, tone], t, t + len + 0.1);
+      const thud = gain(0, g.sfx), end = t + len;
+      param(thud.gain, [[0, end], [deep ? 0.26 : 0.12, end + 0.004, 'lin'], [0.0005, end + 0.22, 'exp']]);
+      const c = osc('sine', 90, thud);
+      param(c.frequency, [[deep ? 96 : 180, end], [deep ? 38 : 70, end + 0.16, 'exp']]);
+      play([c], [thud], end, end + 0.23);
     },
 
     finale() {

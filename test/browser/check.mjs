@@ -8,7 +8,7 @@ import { mkdir } from 'node:fs/promises';
 const url = process.env.URL ?? 'http://127.0.0.1:5173';
 const [, , out, part] = process.argv;
 const SIZES = { '1024x600': [1024, 600, 1], '1280x720': [1280, 720, 2], '1920x1080': [1920, 1080, 1] };
-const PARTS = [...Object.keys(SIZES), 'rules', 'guns', 'finish'];
+const PARTS = [...Object.keys(SIZES), 'rules', 'guns', 'assists', 'finish'];
 if (!part) {
   const codes = await Promise.all(PARTS.map((name) => new Promise((done) => {
     let text = '';
@@ -193,6 +193,64 @@ if (part === 'guns') {
   await until(p, { phase: 'done' });
   const got = await p.evaluate(() => window.__guns), bad = want.map((w, i) => (w === got[i] ? '' : `${i}: ${got[i]} not ${w}`)).filter(Boolean);
   ok('every shot leaves the gun of the hand that pressed', got.length === want.length && !bad.length, `${got.length} shots ${bad.slice(0, 4).join(', ')}`);
+  ok('no browser errors', !p.errors.length, p.errors.slice(0, 3).join(' | '));
+}
+
+// The level takes the keyboard, the hands and then the colours away, and gives them back.
+if (part === 'assists') {
+  const p = await open({ width: 1280, height: 720 });
+  const hud = () => p.evaluate(() => { // brightest and most solid pixel of the keyboard canvas, straight after a draw
+    window.__sky.stepFrame(0);
+    const c = document.querySelector('#hud'), t = Object.assign(document.createElement('canvas'), { width: c.width, height: c.height }), g = t.getContext('2d');
+    g.drawImage(c, 0, 0);
+    return g.getImageData(0, 0, t.width, t.height).data.reduce((a, v) => Math.max(a, v), 0);
+  });
+  const look = () => p.evaluate(() => {
+    const { assists, convoy } = window.__sky, grey = (n) => { const v = [16, 8, 0].map((s) => (n >> s) & 255); return Math.max(...v) - Math.min(...v) < 24; };
+    const now = getComputedStyle(document.querySelector('#line')).getPropertyValue('--now').trim();
+    return { keyboard: assists.keyboard, hands: assists.hands, colour: assists.colour, ships: convoy().every((s) => grey(s.shown)), coloured: convoy().every((s) => s.shown === s.color), cursor: grey(parseInt(now.slice(1), 16)) };
+  });
+  await p.keyboard.press('Space');
+  await until(p, { index: 0, inRange: true });
+  const codes = await codesOf(p), from = await p.evaluate(() => Object.fromEntries(window.__sky.assists.cues.map((c) => [c.name, c.from])));
+  const until2 = async (i) => { await until(p, { index: i, inRange: true }); };
+  await burst(p, codes, 0, from.keyboard - 1, 60);
+  await until2(from.keyboard - 1);
+  let s = await look();
+  ok('before: keyboard, hands and colours all there', s.keyboard === 1 && s.hands === 1 && s.coloured && !s.cursor && (await hud()) > 200);
+  await p.keyboard.press(codes[from.keyboard - 1]);
+  await p.waitForFunction(() => window.__sky.assists.keyboard === 0, null, { timeout: 8000 });
+  await until2(from.keyboard);
+  s = await look();
+  ok('two thirds in: keyboard and hands gone, colours kept', s.hands === 0 && (await hud()) === 0 && s.coloured && !s.cursor);
+  ok('a ship still fills its key', (await overlap(p)).off <= 2);
+  await p.keyboard.press('KeyP');
+  await frames(p, 3);
+  await shot(p, 'dark-misfire');
+  ok('a wrong key in the dark shows no key', (await state(p)).duds === 1 && (await hud()) === 0);
+  await p.keyboard.press('Escape');
+  await frames(p, 3);
+  ok('pausing does not bring the keyboard back', (await hud()) === 0);
+  await p.keyboard.press('Enter');
+  await burst(p, codes, from.keyboard, from.colour, 60);
+  await p.waitForFunction(() => window.__sky.assists.colour === 0, null, { timeout: 8000 });
+  await until2(from.colour);
+  s = await look();
+  ok('three quarters in: ships and cursor grey', s.ships && s.cursor);
+  await shot(p, 'grey');
+  await p.keyboard.press('Escape');
+  await p.click('[data-do=restart]');
+  await until(p, { index: 0, inRange: true });
+  s = await look();
+  ok('restart brings everything back', s.keyboard === 1 && s.hands === 1 && s.coloured && !s.cursor && (await hud()) > 200);
+  await burst(p, codes, 0, codes.length, 60);
+  await until(p, { results: true });
+  await p.waitForTimeout(1300);
+  ok('the results show the keyboard', (await hud()) > 200);
+  await p.keyboard.press('Enter');
+  await until(p, { index: 0, inRange: true });
+  s = await look();
+  ok('fly again starts with everything', s.keyboard === 1 && s.hands === 1 && s.coloured && !s.cursor);
   ok('no browser errors', !p.errors.length, p.errors.slice(0, 3).join(' | '));
 }
 

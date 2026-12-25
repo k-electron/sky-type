@@ -9,8 +9,10 @@ const PAD = 14; // px of room around each cap for its glow
 
 const vert = /* glsl */ `
 attribute vec4 aRect; attribute vec3 aColor; attribute vec4 aUv; attribute vec4 aState; attribute vec4 aHeat;
-varying vec2 vP; varying vec2 vHalf; varying vec3 vColor; varying vec4 vUv4; varying vec4 vState; varying vec4 vHeat; varying vec2 vScreen;
+varying vec2 vP; varying vec2 vHalf; varying vec3 vColor; varying vec4 vUv4; varying vec4 vState; varying vec4 vHeat; varying vec2 vScreen; varying float vPower; uniform float uPower;
 void main() {
+  // failing, the weakest keys drop out first; at full power every key is whole
+  vPower = uPower * step(fract(sin(dot(aUv.xy, vec2(41.3, 289.1))) * 43758.5453) * .6, uPower);
   vec2 size = aRect.zw + ${(PAD * 2).toFixed(1)};
   vP = position.xy * size; vHalf = aRect.zw * .5;
   vColor = aColor; vUv4 = aUv; vState = aState; vHeat = aHeat;
@@ -22,7 +24,7 @@ void main() {
 const frag = /* glsl */ `
 precision highp float;
 uniform sampler2D uAtlas; uniform float uTime, uBoot, uDim, uMid;
-varying vec2 vP; varying vec2 vHalf; varying vec3 vColor; varying vec4 vUv4; varying vec4 vState; varying vec4 vHeat; varying vec2 vScreen;
+varying vec2 vP; varying vec2 vHalf; varying vec3 vColor; varying vec4 vUv4; varying vec4 vState; varying vec4 vHeat; varying vec2 vScreen; varying float vPower;
 float box(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
 void main() {
   float d = box(vP, vHalf, 5.);
@@ -41,12 +43,12 @@ void main() {
   vec3 col = vec3(.016, .021, .030) * glass;
   float a = glass;
 
-  float fill = inside * (.022 + .10 * near * (1. - target) + .5 * press + .5 * err + .42 * vHeat.a);
+  float fill = inside * (.022 + .10 * near * (1. - target) + .10 * press + .5 * err + .42 * vHeat.a);
   col += hue * fill; a += fill * .5;
 
   col += hue * edge; a += edge * .8;
 
-  float glow = exp(-max(d, 0.) * .32) * (1. - inside) * (.015 + .16 * near + .55 * target + .9 * press + .9 * err);
+  float glow = exp(-max(d, 0.) * .32) * (1. - inside) * (.015 + .16 * near + .55 * target + .6 * press + .9 * err);
   col += hue * glow; a += glow * .3;
 
   // lock-on brackets hug the outside of the cap so they never hide the ship
@@ -71,7 +73,7 @@ void main() {
   }
 
   float boot = smoothstep(0., .25, uBoot * 1.6 - abs(vScreen.x - uMid) / uMid);
-  gl_FragColor = vec4(col, clamp(a, 0., 1.)) * boot * uDim;
+  gl_FragColor = vec4(col, clamp(a, 0., 1.)) * boot * uDim * vPower;
 }`;
 
 export async function createKeyboardHud({ canvas }) {
@@ -105,7 +107,7 @@ export async function createKeyboardHud({ canvas }) {
   const mat = new THREE.ShaderMaterial({
     vertexShader: vert, fragmentShader: frag, transparent: true, depthTest: false, side: THREE.DoubleSide,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-    uniforms: { uAtlas: { value: null }, uTime: { value: 0 }, uBoot: { value: 0 }, uDim: { value: 1 }, uMid: { value: 1 } },
+    uniforms: { uAtlas: { value: null }, uTime: { value: 0 }, uBoot: { value: 0 }, uDim: { value: 1 }, uPower: { value: 1 }, uMid: { value: 1 } },
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
@@ -192,8 +194,8 @@ export async function createKeyboardHud({ canvas }) {
       });
       heat.needsUpdate = true;
     },
-    /** targetCode: key whose ship is in range. nearCode: key of the ship on its way in. */
-    update(dt, t, { targetCode = null, nearCode = null, nearness = 0, boot = 1, dim = 1, hands: pose = {} }) {
+    /** power: 1 lit, 0 gone. targetCode: key whose ship is in range. nearCode: key of the ship on its way in. */
+    update(dt, t, { targetCode = null, nearCode = null, nearness = 0, boot = 1, dim = 1, power = 1, hands: pose = {} }) {
       live.forEach((l, i) => {
         const code = KEYS[i].code;
         l.press = Math.max(0, l.press - dt / 0.16);
@@ -207,6 +209,8 @@ export async function createKeyboardHud({ canvas }) {
       mat.uniforms.uTime.value = t;
       mat.uniforms.uBoot.value = boot;
       mat.uniforms.uDim.value = dim;
+      mat.uniforms.uPower.value = power;
+      mesh.visible = power > 0;
       hands.update(dt, { nearness, ...pose, show: (pose.show ?? 1) * boot * boot * dim });
       renderer.render(scene, camera);
     },

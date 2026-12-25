@@ -13,6 +13,14 @@ export const LEVEL = {
     "don't look down.",
     'bring the city home.',
   ],
+  // When the level takes its help away. `at` is a share of the level typed, 0 to 1, moved to the
+  // start of the nearest word; 0 means never there at all. `flicker` is how long it takes to fail,
+  // in seconds; under 1 it fades instead. null, or leaving one out, keeps it to the end.
+  assists: {
+    keyboard: { at: 2 / 3, flicker: 1.5 },
+    hands: { at: 2 / 3, flicker: 1.5 },
+    colour: { at: 3 / 4, flicker: 1.2, grey: 0xaeb8c2 }, // ships and the text cursor
+  },
 };
 
 const codeFor = { ' ': 'Space' };

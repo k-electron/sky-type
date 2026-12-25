@@ -10,7 +10,7 @@ import * as THREE from 'three';
 export const CARRIER_HALF = 3.32; // carrier half length, in key heights
 
 class Hull {
-  constructor() { this.p = []; this.n = []; this.m = []; }
+  constructor() { this.p = []; this.n = []; this.m = []; this.part = []; this.parts = 0; }
 
   tri(a, b, c, mat) {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
@@ -18,11 +18,12 @@ class Hull {
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
     const l = Math.hypot(nx, ny, nz) || 1;
     nx /= l; ny /= l; nz /= l;
-    for (const q of [a, b, c]) { this.p.push(...q); this.n.push(nx, ny, nz); this.m.push(mat); }
+    for (const q of [a, b, c]) { this.p.push(...q); this.n.push(nx, ny, nz); this.m.push(mat); this.part.push(this.parts); }
   }
 
   /** Join polygons (counter-clockwise seen from the front) from back to front, then cap the front. */
   loft(rings, mats, cap = 0) {
+    this.parts++; // every loft is a part of its own when the ship breaks up
     // a ring's depth is a number, or a function of x and y for swept shapes
     const at = ([x, y], z) => [x, y, typeof z === 'function' ? z(x, y) : z];
     for (let r = 0; r + 1 < rings.length; r++) {
@@ -44,6 +45,56 @@ class Hull {
     fn((poly) => poly);
     fn((poly) => poly.map(([x, y]) => [-x, y]).reverse());
     return this;
+  }
+
+  /**
+   * The same ship in pieces, for the break-up: its own parts, with any longer than `limit` cut
+   * across. Built before geometry(), in the hull's own units. aPivot is the middle of the piece,
+   * aBit three random numbers per piece and how close a point is to a cut, where metal glows.
+   */
+  wreck(limit) {
+    const parts = new Map();
+    for (let t = 0; t < this.m.length; t += 3) {
+      const verts = [0, 1, 2].map((k) => [...this.p.slice((t + k) * 3, (t + k) * 3 + 3), ...this.n.slice((t + k) * 3, (t + k) * 3 + 3), this.m[t], 0]);
+      if (!parts.has(this.part[t])) parts.set(this.part[t], []);
+      parts.get(this.part[t]).push(verts);
+    }
+    let seed = 7;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const pieces = [];
+    const cut = (tris) => {
+      const span = [0, 1].map((k) => { const v = tris.flat().map((q) => q[k]); return [Math.min(...v), Math.max(...v)]; });
+      const axis = span[0][1] - span[0][0] > span[1][1] - span[1][0] ? 0 : 1, [lo, hi] = span[axis];
+      if (hi - lo <= limit) { pieces.push(tris); return; }
+      // a slightly crooked plane near the middle, so nothing breaks off square
+      const at = lo + (hi - lo) * (0.42 + 0.16 * rnd()), tilt = (rnd() - 0.5) * 0.7, mid = (span[1 - axis][0] + span[1 - axis][1]) / 2;
+      const side = (q) => q[axis] - at - (q[1 - axis] - mid) * tilt;
+      const halves = [[], []];
+      for (const tri of tris) for (const s of [0, 1]) {
+        const kept = [];
+        tri.forEach((a, k) => {
+          const b = tri[(k + 1) % 3], da = side(a) * (s ? 1 : -1), db = side(b) * (s ? 1 : -1);
+          if (da >= 0) kept.push(a);
+          if (da >= 0 !== db >= 0) kept.push([...a.map((v, j) => v + (b[j] - v) * (da / (da - db))).slice(0, 7), 1]);
+        });
+        for (let k = 1; k + 1 < kept.length; k++) halves[s].push([kept[0], kept[k], kept[k + 1]]);
+      }
+      halves.forEach((h) => h.length && cut(h));
+    };
+    for (const tris of parts.values()) cut(tris);
+    const out = { position: [], normal: [], aMat: [], aPivot: [], aBit: [] };
+    for (const tris of pieces) {
+      const all = tris.flat(), pivot = [0, 1, 2].map((k) => { const v = all.map((q) => q[k]); return (Math.min(...v) + Math.max(...v)) / 2; });
+      const bit = [rnd(), rnd(), rnd()];
+      for (const q of all) {
+        out.position.push(q[0], q[1], q[2]); out.normal.push(q[3], q[4], q[5]); out.aMat.push(q[6]);
+        out.aPivot.push(...pivot); out.aBit.push(...bit, q[7]);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    for (const [name, list] of Object.entries(out)) g.setAttribute(name, new THREE.Float32BufferAttribute(list, { aMat: 1, aBit: 4 }[name] ?? 3));
+    g.userData.pieces = pieces.length;
+    return g;
   }
 
   geometry(scaleX = 1) {
@@ -90,7 +141,7 @@ function talon() {
   });
   h.loft([[disc(0, 0, 0.1), -0.62], [disc(0, 0, 0.215), -0.16], [disc(0, 0, 0.215), 0.06], [disc(0, 0, 0.14), 0.24]], [1, 0, 0], 0);
   eye(h, 0.02, -0.06, 0.085, 0.24);
-  return h.geometry();
+  return h;
 }
 
 /** Raptor: four blades raked forward into an X, tips reaching for the corners. */
@@ -103,7 +154,7 @@ function raptor() {
   });
   h.loft([[disc(0, 0, 0.07, 6), -0.95], [disc(0, 0, 0.15, 6, 1.35), -0.4], [disc(0, 0, 0.12, 6, 1.35), 0.05], [disc(0, 0.01, 0.05, 6, 1.3), 0.38]], [1, 0, 0], 0);
   eye(h, 0, -0.13, 0.06, 0.12, 6);
-  return h.geometry();
+  return h;
 }
 
 /** Crescent: a scythe-shaped wing, thick at the crown, horns down, open notch between them. */
@@ -120,6 +171,7 @@ function crescent() {
   };
   const mats = [1, 0, 1, 0, 0]; // lit leading and trailing edges, dark plate between
   for (const side of [1, -1]) for (let s = 0; s < STEPS; s++) {
+    if (s === 0) h.parts++;
     const A = rib(side, s / STEPS), B = rib(side, (s + 1) / STEPS);
     for (let e = 0; e < 5; e++) {
       const f = (e + 1) % 5;
@@ -131,7 +183,7 @@ function crescent() {
   // cockpit dart hangs from the crown into the notch
   h.loft([[plate(0, 0.16, 0.06, 0.1, 0.03), -0.6], [plate(0, 0.12, 0.12, 0.23, 0.07), -0.05], [plate(0, 0.12, 0.09, 0.18, 0.05), 0.2]], [1, 0], 0);
   eye(h, 0.01, -0.02, 0.06, 0.24, 6);
-  return h.geometry();
+  return h;
 }
 
 /** Carrier for the space bar: bow command block, gun decks and wingtip nacelles. */
@@ -154,7 +206,11 @@ function carrier() {
       h.loft([[m(plate(x, -0.2, 0.18, 0.05, 0.02)), 0.1], [m(plate(x, -0.2, 0.15, 0.03, 0.01)), 0.28]], [0], 1);
     }
   });
-  return h.geometry(0.5 / L);
+  return h;
 }
 
-export const buildHulls = () => ({ small: [talon(), raptor(), crescent()], wide: carrier() });
+/** Each ship whole and, as `wreck`, in pieces. A wreck is in key heights both ways, not stretched to its key. */
+export function buildHulls() {
+  const both = (h, limit, scaleX) => { const wreck = h.wreck(limit); return { whole: h.geometry(scaleX), wreck }; };
+  return { small: [talon(), raptor(), crescent()].map((h) => both(h, 0.7)), wide: both(carrier(), 1.15, 0.5 / CARRIER_HALF) };
+}

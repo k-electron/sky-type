@@ -5,6 +5,8 @@ import { FINGERS, girth, solveHand } from '../src/hud/hand-rig.js';
 import { KEYS, KEY, BOARD_W, computeLayout, keyInWorld, worldPerPx, RANGE } from '../src/layout.js';
 import { LEVEL, buildSequence } from '../src/level.js';
 import { Run } from '../src/run.js';
+import { ASSISTS, FLICKER, createAssists, cueIndex, flickerAt } from '../src/assists.js';
+import { buildHulls } from '../src/world/fx-hulls.js';
 
 const seqOf = (s) => buildSequence([s]);
 const begin = (s, log = []) => {
@@ -308,4 +310,55 @@ test('hands: the two thumbs never touch, whatever the fingers are doing', () => 
     for (const j of [2, 3]) if (Math.max(l[j].y, r[j].y) - w[j] < 5.55) assert.ok( // further down is off the screen
       inner(j) > 0.1, `${code} joint ${j}: ${inner(j).toFixed(2)} apart`);
   });
+});
+
+test('assists: the level loses the keyboard and hands about two thirds in and the colours about three quarters in, at a word', () => {
+  const seq = buildSequence(LEVEL.lines), cues = [], a = createAssists(LEVEL.assists, seq, (c) => cues.push(c.map((x) => x.name).join('+')));
+  const [keyboard, hands, colour] = ASSISTS.map((n) => a.cues.find((c) => c.name === n).from);
+  assert.equal(keyboard, hands);
+  assert.ok(Math.abs(keyboard / seq.length - 2 / 3) < 0.04 && Math.abs(colour / seq.length - 3 / 4) < 0.04, `${keyboard} ${colour}`);
+  for (const i of [keyboard, colour]) assert.equal(seq[i - 1].code, 'Space');
+  for (let head = 0; head < seq.length; head++) {
+    for (let t = 0; t < 12; t++) a.update(1 / 60, head);
+    if (head < keyboard) assert.deepEqual([a.keyboard, a.hands, a.colour], [1, 1, 1]);
+    if (head < colour) assert.equal(a.paint(0xff3b8d), 0xff3b8d);
+  }
+  assert.deepEqual([a.keyboard, a.hands, a.colour], [0, 0, 0]);
+  assert.equal(a.paint(0xff3b8d), LEVEL.assists.colour.grey);
+  assert.deepEqual(cues, ['keyboard+hands', 'colour']);
+  a.reset();
+  assert.deepEqual([a.keyboard, a.hands, a.colour, a.paint(0x22e6ff)], [1, 1, 1, 0x22e6ff]);
+});
+
+test('assists: a level can keep any of them, start without them, take them in any order, and is told when a setting is wrong', () => {
+  const seq = seqOf('one two three four'), run = (plan, head) => { const a = createAssists(plan, seq); a.update(0, head); for (let i = 0; i < 200; i++) a.update(1 / 60, head); return [a.keyboard, a.hands, a.colour]; };
+  assert.deepEqual(run(undefined, 17), [1, 1, 1]);
+  assert.deepEqual(run({ keyboard: null, colour: { at: 0.5 } }, 17), [1, 1, 0]);
+  assert.deepEqual(run({ hands: { at: 0.4 } }, 17), [1, 0, 1]);
+  const bare = createAssists({ keyboard: { at: 0 }, hands: { at: 0 } }, seq);
+  assert.deepEqual([bare.keyboard, bare.hands, bare.colour], [0, 0, 1]);
+  bare.update(1 / 60, 0);
+  assert.equal(bare.keyboard, 0);
+  assert.deepEqual([0, 0.2, 0.5, 1].map((at) => cueIndex(seq, at)), [0, 4, 8, 18]);
+  assert.throws(() => createAssists({ colour: { at: 75 } }, seq), /colour\.at/);
+});
+
+test('assists: the flicker dips at most three times, ends dark, and only fades when it is short or motion is reduced', () => {
+  const dips = (f, n = 600) => { let count = 0, falling = false; for (let i = 1; i <= n; i++) { const d = f(i / n) - f((i - 1) / n); if (d < -1e-9 && !falling) { falling = true; } else if (d > 1e-9 && falling) { falling = false; count++; } } return count; };
+  assert.equal(dips(flickerAt), 3);
+  assert.deepEqual([flickerAt(0), flickerAt(1), FLICKER.at(-1)[1]], [1, 0, 0]);
+  const levels = (flicker, calm) => { const a = createAssists({ keyboard: { at: 0.5, flicker } }, seqOf('ab cd')); const out = []; for (let i = 0; i < 200; i++) { a.update(1 / 60, 3, calm); out.push(a.keyboard); } return out; };
+  const steady = (v) => v.every((x, i) => !i || x <= v[i - 1] + 1e-9) && v.at(-1) === 0;
+  assert.ok(!steady(levels(1.5, false)) && steady(levels(1.5, true)) && steady(levels(0.5, false)));
+});
+
+test('wrecks: every hull breaks into several pieces that together are the whole ship', () => {
+  const area = (g) => { const p = g.attributes.position.array; let sum = 0; for (let i = 0; i < p.length; i += 9) { const u = [0, 1, 2].map((k) => p[i + 3 + k] - p[i + k]), v = [0, 1, 2].map((k) => p[i + 6 + k] - p[i + k]); sum += Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2; } return sum; };
+  const { small, wide } = buildHulls();
+  for (const { whole, wreck } of small) {
+    assert.ok(wreck.userData.pieces >= 6 && wreck.userData.pieces <= 24, `${wreck.userData.pieces} pieces`);
+    assert.ok(Math.abs(area(whole) - area(wreck)) < 1e-4 * area(whole), `${area(whole)} ${area(wreck)}`);
+    for (const a of Object.values(wreck.attributes)) assert.ok(a.array.every(Number.isFinite));
+  }
+  assert.ok(wide.wreck.userData.pieces >= 12, `${wide.wreck.userData.pieces} pieces`);
 });
