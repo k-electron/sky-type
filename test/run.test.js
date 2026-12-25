@@ -343,6 +343,14 @@ test('assists: a level can keep any of them, start without them, take them in an
   assert.throws(() => createAssists({ colour: { at: 75 } }, seq), /colour\.at/);
 });
 
+test('assists: a cue part way through never turns into always or never, even in a drill with no spaces', () => {
+  const drill = seqOf('fjfjfjfjfj'), four = seqOf('one two three four');
+  assert.deepEqual([0, 0.02, 0.4, 0.6, 0.99, 1].map((at) => cueIndex(drill, at)), [0, 1, 4, 6, 9, 10]);
+  assert.deepEqual([0, 0.05, 0.9, 1].map((at) => cueIndex(four, at)), [0, 1, 16, 18]);
+  const real = buildSequence(LEVEL.lines);
+  assert.deepEqual([2 / 3, 3 / 4].map((at) => cueIndex(real, at)), [143, 165]);
+});
+
 test('assists: the flicker dips at most three times, ends dark, and only fades when it is short or motion is reduced', () => {
   const dips = (f, n = 600) => { let count = 0, falling = false; for (let i = 1; i <= n; i++) { const d = f(i / n) - f((i - 1) / n); if (d < -1e-9 && !falling) { falling = true; } else if (d > 1e-9 && falling) { falling = false; count++; } } return count; };
   assert.equal(dips(flickerAt), 3);

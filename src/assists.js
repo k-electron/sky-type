@@ -15,13 +15,17 @@ export function flickerAt(k) {
   return a + (b - a) * ((k - t0) / (t1 - t0));
 }
 
-/** The ship a cue waits for: the first letter of the word nearest to `at`, a share of the level from 0 to 1. */
+/**
+ * The ship a cue waits for. 0 is before the first and 1 is after the last, so never. Anything between
+ * moves to the nearest word start, or stays put if the text's own start or end is nearer than any word.
+ */
 export function cueIndex(seq, at) {
-  let best = 0;
-  for (let i = 1; i <= seq.length; i++) {
-    if ((i === seq.length || seq[i - 1].code === 'Space') && Math.abs(i - at * seq.length) < Math.abs(best - at * seq.length)) best = i;
-  }
-  return best;
+  const n = seq.length, want = at * n;
+  if (at === 0 || at === 1) return want;
+  const off = (i) => Math.abs(i - want);
+  let best = off(0) < off(n) ? 0 : n;
+  for (let i = 1; i < n; i++) if (seq[i - 1].code === 'Space' && off(i) <= off(best)) best = i;
+  return best === 0 || best === n ? Math.min(n - 1, Math.max(1, Math.round(want))) : best;
 }
 
 const lerpHex = (a, b, k) => [16, 8, 0].reduce((out, s) => out | (Math.round(((a >> s) & 255) * (1 - k) + ((b >> s) & 255) * k) << s), 0);

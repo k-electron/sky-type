@@ -14,7 +14,7 @@ export const LEVEL = {
     'bring the city home.',
   ],
   // When the level takes its help away. `at` is a share of the level typed, 0 to 1, moved to the
-  // start of the nearest word; 0 means never there at all. `flicker` is how long it takes to fail,
+  // start of the nearest word; 0 means never there at all, 1 never taken. `flicker` is how long it takes to fail,
   // in seconds; under 1 it fades instead. null, or leaving one out, keeps it to the end.
   assists: {
     keyboard: { at: 2 / 3, flicker: 1.5 },
