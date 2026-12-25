@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPose, fingerFor, restTip } from '../src/hud/hands.js';
-import { FINGERS, solveHand } from '../src/hud/hand-rig.js';
+import { FINGERS, girth, solveHand } from '../src/hud/hand-rig.js';
 import { KEYS, KEY, BOARD_W, computeLayout, keyInWorld, worldPerPx, RANGE } from '../src/layout.js';
 import { LEVEL, buildSequence } from '../src/level.js';
 import { Run } from '../src/run.js';
@@ -225,4 +225,33 @@ test('hand rig: joints glide, never pop, as a fingertip crosses the board; the h
   }
   const [l, r] = ['L', 'R'].map((h) => solveHand(h, rests(h), rests(h)));
   l.fingers.slice(4).forEach((f) => f.joints.forEach(([x, y], j) => assert.ok(gap([13.5 - x, y], r.fingers[4].joints[j]) < 1e-6)));
+});
+
+// How far a finger turns from its first bone to its last, in degrees. Positive is clockwise on screen.
+const turned = ([a, b, c, d]) => {
+  const p = [b[0] - a[0], b[1] - a[1]], q = [d[0] - c[0], d[1] - c[1]];
+  return (Math.atan2(p[0] * q[1] - p[1] * q[0], p[0] * q[0] + p[1] * q[1]) * 180) / Math.PI;
+};
+
+test('hand rig: every finger curls clockwise on the left hand and counter-clockwise on the right, longest most', () => {
+  for (const [hand, way] of [['L', 1], ['R', -1]]) {
+    const [pinky, ring, middle, index, thumb] = solveHand(hand, rests(hand), rests(hand)).fingers.map((f) => turned(f.joints) * way);
+    assert.ok(middle > ring && ring > index && index > pinky && pinky > 5 && thumb > 2, `${hand}: ${[pinky, ring, middle, index, thumb]}`);
+  }
+  for (const code of new Set(buildSequence(LEVEL.lines).map((x) => x.code))) {
+    const key = KEY[code];
+    if (key.finger === 'thumb') continue;
+    const t = turned(reach(key.hand, key.finger, [key.x + 0.57, key.y + 0.66]).fingers[FINGERS.indexOf(key.finger)].joints) * (key.hand === 'L' ? 1 : -1);
+    assert.ok(t > 0 && t < 30, `${code} turns ${t}`); // more than this looks broken, not bent
+  }
+});
+
+test('hand rig: at rest the thumb stands clear of the hand all the way down the screen', () => {
+  const { fingers, wrist } = solveHand('L', rests('L'), rests('L')), index = fingers[3].joints, thumb = fingers[4].joints;
+  const xAt = (pts, y) => { for (let i = 1; i < pts.length; i++) { const [a, b] = [pts[i - 1], pts[i]]; if ((a[1] - y) * (b[1] - y) <= 0) return a[0] + ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]); } return NaN; };
+  const palm = [[wrist[0] + (index[0][0] - fingers[1].joints[0][0]) * 0.6, wrist[1]], ...index];
+  for (let y = 4.5; y <= 5.6; y += 0.05) {
+    const gap = xAt(thumb, y) - xAt(palm, y) - girth('thumb')[1] - girth('index')[0];
+    assert.ok(gap > 0.05, `gap ${gap} at ${y}`); // widest half-widths, so the drawn gap is larger
+  }
 });

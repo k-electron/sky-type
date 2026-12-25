@@ -5,17 +5,21 @@
 export const MID = 6.75; // halfway between F and J: the hands mirror about it
 export const FINGERS = ['pinky', 'ring', 'middle', 'index', 'thumb'];
 
-// knuckle: where it rests. bones: knuckle to middle joint, to end joint, to tip.
-// lean: how far the bent finger tips over sideways, which is what shows its curl from above.
-// r: half-widths at the knuckle, middle joint, end joint and tip.
+// knuckle: where it rests. bones: knuckle to middle joint, to end joint, to tip, in the proportions
+// of a real hand (middle 1, ring .94, index .90, pinky .80). The tips share a row, so the longer the
+// finger, the more it has to curl. r: half-widths at the knuckle, middle joint, end joint and tip.
 const HAND = {
-  pinky: { knuckle: [2.44, 5.34], bones: [1.50, 0.86, 0.62], lean: -0.36, r: [0.36, 0.300, 0.262, 0.225] },
-  ring: { knuckle: [3.36, 5.04], bones: [1.62, 1.00, 0.66], lean: -0.22, r: [0.40, 0.345, 0.300, 0.260] },
-  middle: { knuckle: [4.27, 4.96], bones: [1.68, 1.06, 0.68], lean: 0.05, r: [0.41, 0.355, 0.310, 0.268] },
-  index: { knuckle: [5.12, 5.16], bones: [1.62, 0.96, 0.64], lean: 0.22, r: [0.40, 0.350, 0.305, 0.262] },
+  pinky: { knuckle: [2.30, 5.10], bones: [1.40, 0.80, 0.60], r: [0.36, 0.300, 0.262, 0.225] },
+  ring: { knuckle: [3.26, 4.98], bones: [1.62, 1.00, 0.67], r: [0.40, 0.345, 0.300, 0.260] },
+  middle: { knuckle: [4.22, 4.94], bones: [1.72, 1.08, 0.70], r: [0.41, 0.355, 0.310, 0.268] },
+  index: { knuckle: [5.02, 5.04], bones: [1.58, 0.93, 0.64], r: [0.37, 0.350, 0.305, 0.262] },
 };
+// The more a finger bends, the more it tips over towards the pinky side, so from above all four curl the
+// same way: clockwise from palm to tip on the left hand, counter-clockwise on the right.
+const LEAN = -0.145;
 // The thumb lies flat, so its bend is seen in full: wrist joint, knuckle, one more joint, tip.
-const THUMB = { root: [4.15, 6.75], knuckle: [4.92, 5.42], bones: [1.02, 0.78], r: [0.52, 0.43, 0.345, 0.295] };
+// It stands clear of the hand all the way down; they only meet at the wrist, below the screen.
+const THUMB = { root: [5.20, 7.70], knuckle: [5.86, 6.20], bones: [0.94, 0.92], r: [0.46, 0.39, 0.335, 0.290] };
 const LIFT = 0.8; // the knuckles stand this far above the keys
 const NAIL_END = 0.32; // seen from above, the last bone never gets shorter than this
 
@@ -34,7 +38,7 @@ function bend(bones, reach) {
   return (lo + hi) / 2;
 }
 
-function solveFinger({ bones, lean }, knuckle, tip) {
+function solveFinger({ bones }, knuckle, tip) {
   let [bx, by] = knuckle;
   const dx = tip[0] - bx, dy = tip[1] - by, flat = Math.hypot(dx, dy) || 1e-6, ux = dx / flat, uy = dy / flat;
   // out of reach, or folded too tight: the hand moves, the fingertip stays on its key
@@ -48,10 +52,12 @@ function solveFinger({ bones, lean }, knuckle, tip) {
   const end = Math.min(along2, span - NAIL_END), mid = Math.min(along1, end - 0.40);
   const at = (s, up) => { // height above the straight line from knuckle to tip becomes sideways bow
     // but never so much, so near the tip, that the finger looks broken sideways
-    const most = 0.30 * (span - s), bow = most * Math.tanh(Math.max(0, up - LIFT * (1 - s / span)) * lean / most);
+    const most = 0.46 * (span - s), bow = most * Math.tanh(Math.max(0, up - LIFT * (1 - s / span)) * LEAN * a / most);
     return [bx + ux * s - uy * bow, by + uy * s + ux * bow];
   };
-  return { joints: [[bx, by], at(mid, up1), at(end, up2), [...tip]], axis: [ux, uy], bend: a, slope: clamp((span - end) / bones[2], 0.35, 1) };
+  const joints = [[bx, by], at(mid, up1), at(end, up2), [...tip]];
+  const nx = tip[0] - joints[2][0], ny = tip[1] - joints[2][1], n = Math.hypot(nx, ny);
+  return { joints, axis: [ux, uy], nail: [nx / n, ny / n], bend: a, slope: clamp((span - end) / bones[2], 0.35, 1) };
 }
 
 function solveThumb(shift, tip) {
@@ -60,9 +66,10 @@ function solveThumb(shift, tip) {
   const span = clamp(d, 1.2, (a + b) * 0.985), ux = dx / d, uy = dy / d;
   k = [tip[0] - ux * span, tip[1] - uy * span];
   const s = (a * a - b * b + span * span) / (2 * span), out = Math.sqrt(Math.max(0, a * a - s * s));
-  const j = [k[0] + ux * s - uy * out, k[1] + uy * s + ux * out]; // it bends away from the hand
+  const j = [k[0] + ux * s + uy * out, k[1] + uy * s - ux * out]; // the tip turns in over the space bar, the way the fingers do
   const l = Math.hypot(tip[0] - j[0], tip[1] - j[1]);
-  return { joints: [[THUMB.root[0] + shift[0], THUMB.root[1] + shift[1]], k, j, [...tip]], axis: [(tip[0] - j[0]) / l, (tip[1] - j[1]) / l], bend: Math.PI - Math.acos(clamp((a * a + b * b - span * span) / (2 * a * b), -1, 1)), slope: 0.9 };
+  const axis = [(tip[0] - j[0]) / l, (tip[1] - j[1]) / l];
+  return { joints: [[THUMB.root[0] + shift[0], THUMB.root[1] + shift[1]], k, j, [...tip]], axis, nail: axis, bend: Math.PI - Math.acos(clamp((a * a + b * b - span * span) / (2 * a * b), -1, 1)), slope: 0.9 };
 }
 
 /**
@@ -76,14 +83,14 @@ export function solveHand(hand, tips, rests) {
   // the whole hand drifts a little towards the reach
   const drift = [0, 1].map((n) => off.reduce((sum, o) => sum + o[n], 0) * 0.16);
   const fingers = FINGERS.map((name, i) => {
-    if (name === 'thumb') return solveThumb([drift[0] + off[i][0] * 0.6, drift[1] + off[i][1] * 0.6], t[i]);
+    if (name === 'thumb') return solveThumb([drift[0] * 0.3 + off[i][0] * 0.8, drift[1] * 0.3 + off[i][1] * 0.8], t[i]);
     const { knuckle } = HAND[name]; // a reaching finger brings its own knuckle along
     return solveFinger(HAND[name], [knuckle[0] + drift[0] + off[i][0] * 0.25, knuckle[1] + drift[1] + off[i][1] * (off[i][1] > 0 ? 0.55 : 0.3)], t[i]); // and the hand backs off for the bottom row
   });
   const mirror = ([x, y]) => (hand === 'L' ? [x, y] : [-x, y]);
   return {
     wrist: flip([3.75 + drift[0], 8.0 + drift[1]]),
-    fingers: fingers.map((f) => ({ ...f, joints: f.joints.map(flip), axis: mirror(f.axis) })),
+    fingers: fingers.map((f) => ({ ...f, joints: f.joints.map(flip), axis: mirror(f.axis), nail: mirror(f.nail) })),
   };
 }
 

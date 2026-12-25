@@ -10,7 +10,7 @@ const HOME = {
   L: { pinky: 'KeyA', ring: 'KeyS', middle: 'KeyD', index: 'KeyF' },
   R: { pinky: 'Semicolon', ring: 'KeyL', middle: 'KeyK', index: 'KeyJ' },
 };
-const THUMB_REST = [6.20, 4.42];
+const THUMB_REST = [6.36, 4.46];
 const PAD = [0.07, 0.16]; // fingertips land a little off the middle of the cap, clear of the letter
 
 const cap = (code) => { const k = KEY[code]; return [k.x + k.w / 2 + PAD[0], k.y + 0.5 + PAD[1]]; };
@@ -128,7 +128,7 @@ void main() {
     wash[i] = uHue[i] * w; washA[i] = w;
   }
 
-  // fingers grow out of the hand with a small rounded web; the thumb passes underneath
+  // fingers grow out of the hand with a small rounded web; the thumb stands apart and passes underneath
   float top = palm, touch = 0.;
   for (int i = 0; i < 4; i++) {
     float hold = palm;
@@ -141,14 +141,13 @@ void main() {
     }
     top = min(top, smin(f[i], hold, .34));
   }
-  float fold = patchOf(vP, uJoint[12], mix(uJoint[12], uJoint[13], .34), mix(uJoint[17], uJoint[18], .56), uJoint[17], .06);
-  float thumb = smin(f[4], min(palm, fold), .34), d = smin(top, thumb, .30);
+  float d = min(top, f[4]);
   float over = smoothstep(-.01, .02, top); // 0 where the hand covers the thumb
 
   float px = 1. / uU, fade = 1. - .85 * smoothstep(uFloor - .9, uFloor, vP.y);
   float line = max(hair(d), touch);
-  // the index finger's edge carries on across the thumb and fades out at the knuckle
-  line = max(line, hair(min(top, f[3])) * (1. - smoothstep(-.02, .02, f[4])) * (1. - smoothstep(-1.0, -.45, vP.y - uJoint[12].y)));
+  // where the index reaches across the thumb, its edge carries on over it
+  line = max(line, hair(top) * (1. - smoothstep(-.02, .02, f[4])));
   float inside = 1. - smoothstep(-px, px, d);
   float rim = inside * exp(d * 7.);
 
@@ -175,7 +174,7 @@ void main() {
     col = max(col, wash[i] * seen); glow = max(glow, washA[i] * seen);
   }
   vec3 ink = vec3(.78, .86, .94);
-  float la = line * .22 + marks * inside * .10 + bones * inside * .07 + rim * .028;
+  float la = line * .22 + marks * inside * .10 + bones * inside * .14 + rim * .028;
   gl_FragColor = vec4(ink * la * fade + col * .30, clamp((la + inside * .05) * fade + glow * .20, 0., 1.)) * uShow;
 }`;
 
@@ -229,16 +228,16 @@ export function createHands() {
         const yields = 0.55 * over * Math.max(0, (side > 0 ? 2 * MID - ox : ox) - 6.15);
         const tips = s.fingers.map((f) => {
           const dip = 0.10 * Math.sin(Math.PI * f.tap); // the small pull of a key press
-          return f.finger === 'thumb' ? [f.tip[0] + side * (0.26 * Math.min(1, across) * (1 - Math.min(1, tuck)) - 0.40 * yields - dip * 0.6), f.tip[1] + 0.75 * tuck + yields + dip * 0.6] : [f.tip[0], f.tip[1] + dip];
+          return f.finger === 'thumb' ? [f.tip[0] + side * (0.10 * Math.min(1, across) * (1 - Math.min(1, tuck)) - 0.40 * yields - dip * 0.6), f.tip[1] + 0.75 * tuck + yields + dip * 0.6] : [f.tip[0], f.tip[1] + dip];
         });
         const { fingers, wrist } = solveHand(s.hand, tips, s.rests);
         const box = [99, 99, -99];
-        fingers.forEach(({ joints, axis, slope }, i) => {
+        fingers.forEach(({ joints, nail, slope }, i) => {
           joints.forEach(([x, y], j) => {
             s.u.uJoint.value[i * 4 + j].set(x, y);
             box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x);
           });
-          s.u.uNail.value[i].set(axis[0], axis[1], 0.42 - 0.20 * slope, 0.30 + 0.32 * slope);
+          s.u.uNail.value[i].set(nail[0], nail[1], 0.42 - 0.20 * slope, 0.30 + 0.32 * slope);
           s.u.uGlow.value[i] = Math.max(s.fingers[i].glow, glowAll);
         });
         s.u.uWrist.value.set(...wrist);
