@@ -159,7 +159,6 @@ function launch() {
   paused = false;
   overlay.screen(null);
   audio.start();
-  run.start();
 }
 
 function setPaused(p) {
