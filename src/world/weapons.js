@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { muzzle, RANGE } from '../layout.js';
-import { Pool } from './pool.js';
+import { muzzle, RANGE } from '../layout.ts';
+import { Pool } from './pool.ts';
 
 // Lasers and break-ups. Everything is pooled and moved on the GPU: a spawn writes one
 // instance into a ring buffer, and the shaders work out the rest from its age.

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { KEY } from '../layout.js';
+import { KEY } from '../layout.ts';
 import { FINGERS, girth, MID, solveHand } from './hand-rig.js';
 
 // A pair of hands resting on the keyboard, seen from above: a hairline outline, and a breath of

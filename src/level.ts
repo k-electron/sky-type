@@ -1,4 +1,18 @@
-import { KEYS } from './layout.js';
+import type { AssistPlan } from './assists.ts';
+import { KEYS } from './layout.ts';
+
+export interface Level {
+  name: string;
+  lines: string[];
+  assists: AssistPlan;
+}
+
+/** One character of the level: its place in the text, and the key that types it. */
+export interface Target {
+  i: number;
+  char: string;
+  code: string;
+}
 
 // One ship per character. Lower case and unshifted punctuation only, so every
 // ship is exactly one key press.
@@ -21,12 +35,12 @@ export const LEVEL = {
     hands: { at: 2 / 3, flicker: 1.5 },
     colour: { at: 3 / 4, flicker: 1.2, grey: 0xaeb8c2 }, // ships and the text cursor
   },
-};
+} satisfies Level;
 
-const codeFor = { ' ': 'Space' };
+const codeFor: Record<string, string> = { ' ': 'Space' };
 for (const k of KEYS) if (k.types && k.label) codeFor[k.label.toLowerCase()] = k.code;
 
-export function buildSequence(lines) {
+export function buildSequence(lines: string[]): Target[] {
   const text = lines.join(' ');
   return [...text].map((char, i) => {
     const code = codeFor[char];

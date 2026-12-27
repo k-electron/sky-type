@@ -1,22 +1,31 @@
 import assert from 'node:assert/strict';
+import type * as THREE from 'three';
 import { test } from 'vitest';
-import { createAscent, flightAt, RESULTS_AT, SKIP_AFTER } from '../src/ascent.js';
-import { ASSISTS, createAssists, cueIndex, FLICKER, flickerAt } from '../src/assists.js';
+import { createAscent, flightAt, RESULTS_AT, SKIP_AFTER } from '../src/ascent.ts';
+import {
+  ASSISTS,
+  type AssistPlan,
+  type Cue,
+  createAssists,
+  cueIndex,
+  FLICKER,
+  flickerAt,
+} from '../src/assists.ts';
 import { FINGERS, solveHand } from '../src/hud/hand-rig.js';
 import { createPose, fingerFor, handFor, keyTip, restTip } from '../src/hud/hands.js';
-import { BOARD_W, computeLayout, KEY, KEYS, keyInWorld, RANGE, worldPerPx } from '../src/layout.js';
-import { buildSequence, LEVEL } from '../src/level.js';
-import { Run } from '../src/run.js';
+import { BOARD_W, computeLayout, KEY, KEYS, keyInWorld, RANGE, worldPerPx } from '../src/layout.ts';
+import { buildSequence, LEVEL } from '../src/level.ts';
+import { Run, type RunEvent } from '../src/run.ts';
 import { buildHulls } from '../src/world/fx-hulls.js';
 
-const seqOf = (s) => buildSequence([s]);
-const begin = (s, log = []) => {
-  const run = new Run(seqOf(s), (type, e) => log.push([type, e]));
+const seqOf = (s: string) => buildSequence([s]);
+const begin = (s: string, log: unknown[][] = []) => {
+  const run = new Run(seqOf(s), (...[type, e]: RunEvent) => log.push([type, e]));
   run.start();
   while (run.phase === 'intro') run.update(1 / 60);
   return run;
 };
-const settle = (run) => {
+const settle = (run: Run) => {
   for (let i = 0; i < 60 && !run.inRange; i++) run.update(1 / 60);
 };
 
@@ -62,7 +71,7 @@ test('level is typeable and uses every letter and the space bar', () => {
 });
 
 test('a wrong key is a dud and the ship waits', () => {
-  const log = [];
+  const log: unknown[][] = [];
   const run = begin('ab', log);
   assert.equal(run.press('KeyX'), 'dud');
   for (let i = 0; i < 600; i++) run.update(1 / 60);
@@ -155,11 +164,11 @@ test('however fast the typist, from launch on, shots stay close behind the keys 
     [500, 0.2],
   ])
     for (const fps of [120, 60, 30]) {
-      const kills = [],
-        run = new Run(buildSequence(LEVEL.lines), (type, e) => {
+      const kills: number[] = [],
+        run = new Run(buildSequence(LEVEL.lines), (...[type, e]: RunEvent) => {
           if (type === 'kill') kills[e.i] = t;
         });
-      const pressed = [],
+      const pressed: number[] = [],
         gap = 12 / wpm;
       let t = 0,
         last = run.front,
@@ -198,7 +207,7 @@ test('the clock counts real time even when ship movement is clamped', () => {
 test('while a ship waits the queue keeps closing, never reaches range, and never jumps', () => {
   const run = begin('abcdef');
   let last = [1, 2, 3].map((i) => run.ahead(i));
-  const step = (biggest) => {
+  const step = (biggest: number) => {
     run.update(1 / 60);
     const now = [1, 2, 3].map((i) => run.ahead(i));
     now.forEach((a, k) => {
@@ -215,7 +224,7 @@ test('while a ship waits the queue keeps closing, never reaches range, and never
 });
 
 test('slow keys: jitter is not coaching, a real struggle is', () => {
-  const type = (delay) => {
+  const type = (delay: (code: string) => number) => {
     const run = begin(LEVEL.lines.join(' '));
     let s = 7;
     const rnd = () => {
@@ -240,7 +249,7 @@ test('slow keys: jitter is not coaching, a real struggle is', () => {
 
 test('hands: home row at rest, and the right fingertip is on the key when its ship arrives', () => {
   const seq = buildSequence(LEVEL.lines);
-  const on = (tip, code) => {
+  const on = (tip: number[], code: string) => {
     const k = KEY[code];
     return (
       tip[0] > k.x + 0.2 && tip[0] < k.x + k.w - 0.2 && tip[1] > k.y + 0.2 && tip[1] < k.y + 0.8
@@ -252,7 +261,7 @@ test('hands: home row at rest, and the right fingertip is on the key when its sh
   };
   const names = ['pinky', 'ring', 'middle', 'index', 'thumb'];
   const pose = createPose();
-  for (const hand of ['L', 'R'])
+  for (const hand of ['L', 'R'] as const)
     names.forEach((f, i) => {
       assert.ok(on(restTip(hand, f), homes[hand][i]));
     });
@@ -263,7 +272,9 @@ test('hands: home row at rest, and the right fingertip is on the key when its sh
     if (key.hand !== 'B') assert.equal(who.hand, key.hand);
     for (let t = 0; t <= 4; t++) pose.update(1 / 60, { id: i, code: s.code, ...who }, t / 4); // a fast typist's 80 ms
     for (const f of pose.all) assert.ok(f.tip.every(Number.isFinite));
-    const f = pose.all.find((x) => x.hand === who.hand && x.finger === who.finger);
+    const f = pose.all.find(
+      (x) => x.hand === who.hand && x.finger === who.finger,
+    ) as (typeof pose.all)[number];
     assert.ok(on(f.tip, s.code), `${s.char} at ${f.tip}`);
     assert.equal(f.glow, 1);
   });
@@ -314,7 +325,9 @@ test('guns: the shot comes from the hand that presses the key, whatever key was 
 
 test('hands: a ship that has already crept closer does not make the finger jump', () => {
   const pose = createPose();
-  const f = pose.all.find((x) => x.hand === 'R' && x.finger === 'index'),
+  const f = pose.all.find(
+      (x) => x.hand === 'R' && x.finger === 'index',
+    ) as (typeof pose.all)[number],
     from = [...f.tip];
   const job = { id: 1, code: 'KeyY', hand: 'R', finger: 'index' };
   pose.update(1 / 60, job, 0.24);
@@ -325,8 +338,8 @@ test('hands: a ship that has already crept closer does not make the finger jump'
   );
 });
 
-const rests = (hand) => FINGERS.map((f) => restTip(hand, f));
-const reach = (hand, finger, tip) => {
+const rests = (hand: string) => FINGERS.map((f) => restTip(hand, f));
+const reach = (hand: string, finger: string, tip: number[]) => {
   const r = rests(hand);
   return solveHand(
     hand,
@@ -334,7 +347,7 @@ const reach = (hand, finger, tip) => {
     r,
   );
 };
-const gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const gap = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 test('hand rig: every reach ends on its key with the joints in order and none folded over', () => {
   for (const s of new Set(buildSequence(LEVEL.lines).map((x) => x.code))) {
@@ -345,7 +358,7 @@ test('hand rig: every reach ends on its key with the joints in order and none fo
       i = FINGERS.indexOf(key.finger);
     const { joints, axis } = reach(hand, key.finger, tip).fingers[i];
     assert.deepEqual(
-      joints[3].map((v) => +v.toFixed(6)),
+      joints[3].map((v: number) => +v.toFixed(6)),
       tip.map((v) => +v.toFixed(6)),
       s,
     );
@@ -364,7 +377,7 @@ test('hand rig: joints glide, never pop, as a fingertip crosses the board; the h
     const end = [KEY[code].x + 0.57, KEY[code].y + 0.66],
       steps = 200,
       stride = gap(start, end) / steps;
-    let last = null;
+    let last: number[][] | null = null;
     for (let n = 0; n <= steps; n++) {
       const { joints } = reach(
         'L',
@@ -374,8 +387,8 @@ test('hand rig: joints glide, never pop, as a fingertip crosses the board; the h
       if (last)
         joints.forEach((p, j) => {
           assert.ok(
-            gap(p, last[j]) < stride * 4 + 1e-6,
-            `${code} joint ${j} step ${n}: ${gap(p, last[j]) / stride}`,
+            gap(p, (last as number[][])[j]) < stride * 4 + 1e-6,
+            `${code} joint ${j} step ${n}: ${gap(p, (last as number[][])[j]) / stride}`,
           );
         });
       last = joints;
@@ -390,9 +403,11 @@ test('hand rig: joints glide, never pop, as a fingertip crosses the board; the h
 
 test('assists: the level loses the keyboard and hands about two thirds in and the colours about three quarters in, at a word', () => {
   const seq = buildSequence(LEVEL.lines),
-    cues = [],
+    cues: string[] = [],
     a = createAssists(LEVEL.assists, seq, (c) => cues.push(c.map((x) => x.name).join('+')));
-  const [keyboard, hands, colour] = ASSISTS.map((n) => a.cues.find((c) => c.name === n).from);
+  const [keyboard, hands, colour] = ASSISTS.map(
+    (n) => (a.cues.find((c) => c.name === n) as Cue).from,
+  );
   assert.equal(keyboard, hands);
   assert.ok(
     Math.abs(keyboard / seq.length - 2 / 3) < 0.04 && Math.abs(colour / seq.length - 3 / 4) < 0.04,
@@ -413,7 +428,7 @@ test('assists: the level loses the keyboard and hands about two thirds in and th
 
 test('assists: a level can keep any of them, start without them, take them in any order, and is told when a setting is wrong', () => {
   const seq = seqOf('one two three four'),
-    run = (plan, head) => {
+    run = (plan: AssistPlan | undefined, head: number) => {
       const a = createAssists(plan, seq);
       a.update(0, head);
       for (let i = 0; i < 200; i++) a.update(1 / 60, head);
@@ -452,7 +467,7 @@ test('assists: a cue part way through never turns into always or never, even in 
 });
 
 test('assists: the flicker dips at most three times, ends dark, and only fades when it is short or motion is reduced', () => {
-  const dips = (f, n = 600) => {
+  const dips = (f: (k: number) => number, n = 600) => {
     let count = 0,
       falling = false;
     for (let i = 1; i <= n; i++) {
@@ -467,22 +482,25 @@ test('assists: the flicker dips at most three times, ends dark, and only fades w
     return count;
   };
   assert.equal(dips(flickerAt), 3);
-  assert.deepEqual([flickerAt(0), flickerAt(1), FLICKER.at(-1)[1]], [1, 0, 0]);
-  const levels = (flicker, calm) => {
+  assert.deepEqual(
+    [flickerAt(0), flickerAt(1), (FLICKER.at(-1) as [number, number])[1]],
+    [1, 0, 0],
+  );
+  const levels = (flicker: number, calm: boolean) => {
     const a = createAssists({ keyboard: { at: 0.5, flicker } }, seqOf('ab cd'));
-    const out = [];
+    const out: number[] = [];
     for (let i = 0; i < 200; i++) {
       a.update(1 / 60, 3, calm);
       out.push(a.keyboard);
     }
     return out;
   };
-  const steady = (v) => v.every((x, i) => !i || x <= v[i - 1] + 1e-9) && v.at(-1) === 0;
+  const steady = (v: number[]) => v.every((x, i) => !i || x <= v[i - 1] + 1e-9) && v.at(-1) === 0;
   assert.ok(!steady(levels(1.5, false)) && steady(levels(1.5, true)) && steady(levels(0.5, false)));
 });
 
 test('wrecks: every hull breaks into several pieces that together are the whole ship', () => {
-  const area = (g) => {
+  const area = (g: THREE.BufferGeometry) => {
     const p = g.attributes.position.array;
     let sum = 0;
     for (let i = 0; i < p.length; i += 9) {
@@ -507,7 +525,8 @@ test('wrecks: every hull breaks into several pieces that together are the whole 
       Math.abs(area(whole) - area(wreck)) < 1e-4 * area(whole),
       `${area(whole)} ${area(wreck)}`,
     );
-    for (const a of Object.values(wreck.attributes)) assert.ok(a.array.every(Number.isFinite));
+    for (const a of Object.values<THREE.BufferAttribute>(wreck.attributes))
+      assert.ok(a.array.every(Number.isFinite));
   }
   assert.ok(wide.wreck.userData.pieces >= 12, `${wide.wreck.userData.pieces} pieces`);
 });
@@ -522,7 +541,7 @@ test('ascent: still for the last kill, then up out of the city, into cloud befor
       a.update(step);
       if (a.t < 0.3) assert.ok(a.pitch === 0 && a.altitude === 0);
       assert.ok(a.altitude >= last.altitude && a.travel > last.travel);
-      for (const k of ['pitch', 'cloud', 'space', 'thrust', 'drift'])
+      for (const k of ['pitch', 'cloud', 'space', 'thrust', 'drift'] as const)
         assert.ok(Math.abs(a[k] - last[k]) < 0.06, `${k} jumps at ${a.t}`);
       if (a.space > 0 && a.space < 1) assert.equal(a.cloud, 1); // the change of sky happens out of sight
       last = { ...a };

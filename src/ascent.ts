@@ -5,14 +5,34 @@ export const RESULTS_AT = 6.2; // seconds after the last shot
 export const SKIP_AFTER = 2; // Enter goes straight to the results from here on, never by accident before
 export const LINGER = 0.7; // the results stay at least this long, so an Enter meant for the flight cannot throw them away
 
+/** Where the flight stands at one moment. */
+export interface Flight {
+  pitch: number;
+  speed: number;
+  cloud: number;
+  space: number;
+  thrust: number;
+  drift: number;
+}
+
+export interface Ascent extends Flight {
+  /** Seconds since the last shot. */
+  t: number;
+  altitude: number;
+  travel: number;
+  reset(gentle?: boolean): void;
+  update(dt: number): void;
+  finish(): void;
+}
+
 const DEG = Math.PI / 180;
-const ease = (a, b, x) => {
+const ease = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
 
 /** Where the flight stands t seconds after the last shot. calm: a gentle rise for reduced motion. */
-export function flightAt(t, calm = false) {
+export function flightAt(t: number, calm = false): Flight {
   const up = calm ? 11 : 25,
     level = 20;
   return {
@@ -26,9 +46,9 @@ export function flightAt(t, calm = false) {
   };
 }
 
-export function createAscent() {
+export function createAscent(): Ascent {
   let calm = false; // settled as the flight begins: changing it half way would jolt the nose
-  const self = {
+  const self: Ascent = {
     t: 0,
     altitude: 0,
     travel: 0,

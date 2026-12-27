@@ -1,13 +1,57 @@
 // The one source of truth for where keys are. The HUD draws these rects and the
 // ships fly to them, so they can only ever agree.
 
+export type Hand = 'L' | 'R';
+export type FingerName = 'pinky' | 'ring' | 'middle' | 'index' | 'thumb';
+/** The hand a key belongs to. 'B' is either thumb: the space bar. */
+export type KeyHand = Hand | 'B';
+
+/** A key in board units. x,y is the top-left of its pitch cell, y grows downwards. */
+export interface Key {
+  code: string;
+  label: string;
+  shifted: string | null;
+  row: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  finger: FingerName;
+  hand: KeyHand;
+  types: boolean;
+  fires: boolean;
+  color: number;
+}
+
+/** A key cap on screen, in CSS px. cx,cy is its centre. */
+export interface Rect {
+  left: number;
+  top: number;
+  w: number;
+  h: number;
+  cx: number;
+  cy: number;
+}
+
+export interface Layout {
+  width: number;
+  height: number;
+  /** CSS px to one key pitch. */
+  u: number;
+  board: { left: number; top: number; w: number; h: number };
+  vanish: { x: number; y: number };
+  /** By key code. */
+  rects: Record<string, Rect>;
+}
+
 /** One key pitch (19.05 mm on a real board) is 1u. A cap is a little smaller than its pitch. */
 export const CAP_GAP = 0.07; // u, total gap between neighbouring caps
 export const BOARD_W = 15;
 export const BOARD_H = 5;
 
-// [code, legend, width in u, shifted legend]
-const ROWS = [
+type KeySpec = [code: string, legend: string, width: number, shifted?: string];
+
+const ROWS: KeySpec[][] = [
   [
     ['Backquote', '`', 1, '~'],
     ['Digit1', '1', 1, '!'],
@@ -26,21 +70,21 @@ const ROWS = [
   ],
   [
     ['Tab', 'tab', 1.5],
-    ...'QWERTYUIOP'.split('').map((c) => [`Key${c}`, c, 1]),
+    ...'QWERTYUIOP'.split('').map((c): KeySpec => [`Key${c}`, c, 1]),
     ['BracketLeft', '[', 1, '{'],
     ['BracketRight', ']', 1, '}'],
     ['Backslash', '\\', 1.5, '|'],
   ],
   [
     ['CapsLock', 'caps', 1.75],
-    ...'ASDFGHJKL'.split('').map((c) => [`Key${c}`, c, 1]),
+    ...'ASDFGHJKL'.split('').map((c): KeySpec => [`Key${c}`, c, 1]),
     ['Semicolon', ';', 1, ':'],
     ['Quote', "'", 1, '"'],
     ['Enter', 'enter', 2.25],
   ],
   [
     ['ShiftLeft', 'shift', 2.25],
-    ...'ZXCVBNM'.split('').map((c) => [`Key${c}`, c, 1]),
+    ...'ZXCVBNM'.split('').map((c): KeySpec => [`Key${c}`, c, 1]),
     ['Comma', ',', 1, '<'],
     ['Period', '.', 1, '>'],
     ['Slash', '/', 1, '?'],
@@ -59,7 +103,7 @@ const ROWS = [
 ];
 
 // Standard touch-typing columns. Digits sit on the same finger as the column below-right.
-const FINGERS = {
+const FINGERS: Record<FingerName, Partial<Record<KeyHand, string>>> = {
   pinky: {
     L: 'Backquote Digit1 Tab KeyQ CapsLock KeyA ShiftLeft KeyZ ControlLeft MetaLeft',
     R: 'Digit0 Minus Equal Backspace KeyP BracketLeft BracketRight Backslash Semicolon Quote Enter Slash ShiftRight MetaRight ContextMenu ControlRight',
@@ -73,7 +117,7 @@ const FINGERS = {
   thumb: { L: 'AltLeft', R: 'AltRight', B: 'Space' },
 };
 
-export const FINGER_COLORS = {
+export const FINGER_COLORS: Record<FingerName, number> = {
   pinky: 0xff3b8d,
   ring: 0xff9a3c,
   middle: 0xb6ff3c,
@@ -81,10 +125,11 @@ export const FINGER_COLORS = {
   thumb: 0xb78bff,
 };
 
-const fingerOf = {};
+const fingerOf: Record<string, Pick<Key, 'finger' | 'hand'>> = {};
 for (const [finger, hands] of Object.entries(FINGERS)) {
   for (const [hand, codes] of Object.entries(hands))
-    for (const c of codes.split(' ')) fingerOf[c] = { finger, hand };
+    for (const c of codes.split(' '))
+      fingerOf[c] = { finger: finger as FingerName, hand: hand as KeyHand };
 }
 
 /** Every key in board units. x,y is the top-left of the pitch cell, y grows downwards. */
@@ -101,7 +146,7 @@ export const KEYS = ROWS.flatMap((row, r) => {
       w,
       h: 1,
       ...fingerOf[code],
-    };
+    } as Key; // the rest is filled in below
     // Keys that can be typed into the level. The rest are inert, not mistakes.
     key.types = w === 1 || code === 'Backslash' || code === 'Space';
     // Enter and Tab are easy to hit by mistake, so they fire (and miss) too. Backspace and
@@ -112,19 +157,19 @@ export const KEYS = ROWS.flatMap((row, r) => {
     return key;
   });
 });
-export const KEY = Object.fromEntries(KEYS.map((k) => [k.code, k]));
+export const KEY: Record<string, Key> = Object.fromEntries(KEYS.map((k) => [k.code, k]));
 
 /** Where the vanishing point sits, as a fraction of the screen height from the top. */
 export const VANISH_Y = 0.25;
 
 /** Screen layout in CSS px. */
-export function computeLayout(width, height) {
+export function computeLayout(width: number, height: number): Layout {
   const u = Math.min((width * 0.7) / BOARD_W, (height * 0.405) / BOARD_H);
   const boardW = u * BOARD_W;
   const boardH = u * BOARD_H;
   const left = (width - boardW) / 2;
   const top = height - boardH - height * 0.045;
-  const rects = {};
+  const rects: Layout['rects'] = {};
   for (const k of KEYS) {
     const g = (CAP_GAP * u) / 2;
     const r = {
@@ -132,7 +177,7 @@ export function computeLayout(width, height) {
       top: top + k.y * u + g,
       w: k.w * u - 2 * g,
       h: k.h * u - 2 * g,
-    };
+    } as Rect; // the centre follows
     r.cx = r.left + r.w / 2;
     r.cy = r.top + r.h / 2;
     rects[k.code] = r;
@@ -153,11 +198,11 @@ export const RANGE = 12; // shoot range: distance at which a ship is exactly as 
 export const SPACING = 1.62; // each ship further back is this much further away
 
 /** World size of one CSS px at depth d. */
-export const worldPerPx = (layout, d = RANGE) =>
+export const worldPerPx = (layout: Layout, d = RANGE) =>
   (2 * d * Math.tan((FOV * Math.PI) / 360)) / layout.height;
 
 /** Where a key sits in camera space at shoot range. x and y stay fixed for the ship's whole flight. */
-export function keyInWorld(layout, code) {
+export function keyInWorld(layout: Layout, code: string) {
   const k = worldPerPx(layout);
   const r = layout.rects[code];
   return {
@@ -169,10 +214,10 @@ export function keyInWorld(layout, code) {
 }
 
 /** Depth of a ship `ahead` places behind the one in shoot range. Fractional while the convoy advances. */
-export const depthAt = (ahead) => RANGE * SPACING ** ahead;
+export const depthAt = (ahead: number) => RANGE * SPACING ** ahead;
 
 /** Wing cannon muzzle in camera space, at the given depth. hand is 'L' or 'R'. */
-export function muzzle(layout, hand) {
+export function muzzle(layout: Layout, hand: Hand) {
   const d = 5;
   const k = worldPerPx(layout, d);
   return {

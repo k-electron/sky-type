@@ -1,5 +1,5 @@
 import './overlay.css';
-import { FINGER_COLORS, KEY } from '../layout.js';
+import { FINGER_COLORS, KEY } from '../layout.ts';
 
 const el = (html) => {
   const t = document.createElement('template');
