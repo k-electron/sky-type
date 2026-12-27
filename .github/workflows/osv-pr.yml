@@ -1,0 +1,26 @@
+# Fails a pull request only for vulnerabilities that it introduces.
+name: OSV-Scanner
+
+# No path filter: main requires this check, and a pull request where it never ran could not merge.
+on:
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: osv-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  osv:
+    name: OSV # main's ruleset requires the check "OSV / osv-scan"
+    permissions:
+      # The called workflow declares all three, so it cannot start with less, even with no upload.
+      # Declaring them also raises the read-only token of a Dependabot pull request.
+      actions: read
+      contents: read
+      security-events: write
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@b063649de1d90608953d3544d68935524358a428 # v2.8.1
+    with:
+      scan-args: --lockfile=pnpm-lock.yaml
+      upload-sarif: false # so that a failed upload cannot block a merge
