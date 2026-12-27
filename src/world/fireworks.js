@@ -6,18 +6,32 @@ import { Pool } from './pool.js';
 // in view space: a shell stays where it burst while the ship closes on it, by the distance travelled
 // since. The GPU works out every spark from its age, as in weapons.js.
 
-const GLOWS = 24, SPARKS = 3000;
+const GLOWS = 24,
+  SPARKS = 3000;
 const NEAR = 9; // sparks are gone before they reach the cockpit
-const { pinky, ring, middle, index, thumb } = FINGER_COLORS, PALE = 0xffe2b0;
+const { pinky, ring, middle, index, thumb } = FINGER_COLORS,
+  PALE = 0xffe2b0;
 
 // [seconds after the last shot, x, y, how far ahead, radius, kind, hue, second hue]
 // kinds: ball, hoop (square to our path, to fly through), willow (slow, falling), double (a ball in a ball)
 const SHOW = [
-  [0.75, -46, 34, 330, 50, 'ball', index], [1.0, 58, 52, 340, 54, 'ball', pinky], [1.3, -14, 60, 330, 58, 'double', middle, thumb],
-  [1.65, 36, 18, 330, 52, 'ball', ring], [1.95, -40, 6, 320, 56, 'ball', thumb], [2.25, 0, 0, 330, 40, 'hoop', index],
-  [2.6, 30, -22, 330, 62, 'double', pinky, PALE], [2.95, -34, 24, 330, 60, 'ball', middle], [3.25, 0, 0, 320, 42, 'hoop', pinky],
-  [3.5, 44, 20, 310, 64, 'willow', PALE], [3.75, -30, -20, 300, 62, 'double', index, middle], [4.05, 0, 0, 290, 44, 'hoop', ring],
-  [4.3, -46, 30, 270, 62, 'ball', pinky], [4.55, 40, -8, 260, 60, 'double', thumb, index], [4.85, 4, 22, 250, 74, 'willow', PALE], [5.15, -62, 40, 260, 52, 'ball', index], [5.4, 66, 34, 260, 54, 'ball', middle],
+  [0.75, -46, 34, 330, 50, 'ball', index],
+  [1.0, 58, 52, 340, 54, 'ball', pinky],
+  [1.3, -14, 60, 330, 58, 'double', middle, thumb],
+  [1.65, 36, 18, 330, 52, 'ball', ring],
+  [1.95, -40, 6, 320, 56, 'ball', thumb],
+  [2.25, 0, 0, 330, 40, 'hoop', index],
+  [2.6, 30, -22, 330, 62, 'double', pinky, PALE],
+  [2.95, -34, 24, 330, 60, 'ball', middle],
+  [3.25, 0, 0, 320, 42, 'hoop', pinky],
+  [3.5, 44, 20, 310, 64, 'willow', PALE],
+  [3.75, -30, -20, 300, 62, 'double', index, middle],
+  [4.05, 0, 0, 290, 44, 'hoop', ring],
+  [4.3, -46, 30, 270, 62, 'ball', pinky],
+  [4.55, 40, -8, 260, 60, 'double', thumb, index],
+  [4.85, 4, 22, 250, 74, 'willow', PALE],
+  [5.15, -62, 40, 260, 52, 'ball', index],
+  [5.4, 66, 34, 260, 54, 'ball', middle],
 ];
 
 const PLACE = /* glsl */ `
@@ -79,16 +93,48 @@ void main() {
 
 /** onBurst({ pan, size }): a shell has gone off. */
 export function createFireworks({ scene, onBurst = () => {} }) {
-  const u = { uNow: { value: 0 }, uTravel: { value: 0 }, uPitch: { value: 0 }, uRate: { value: 0 } };
-  const mat = (vertexShader, fragmentShader) => new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms: u, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+  const u = {
+    uNow: { value: 0 },
+    uTravel: { value: 0 },
+    uPitch: { value: 0 },
+    uRate: { value: 0 },
+  };
+  const mat = (vertexShader, fragmentShader) =>
+    new THREE.ShaderMaterial({
+      vertexShader,
+      fragmentShader,
+      uniforms: u,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
   const quad = new THREE.PlaneGeometry(1, 1);
-  const glows = new Pool(scene, quad, GLOWS, { aAt: 3, aHue: 4, aLife: 4, aSky: 4 }, mat(glowVert, glowFrag), 8);
-  const sparks = new Pool(scene, quad, SPARKS, { aAt: 3, aOut: 3, aHue: 4, aLife: 4, aSky: 4 }, mat(sparkVert, sparkFrag), 9);
+  const glows = new Pool(
+    scene,
+    quad,
+    GLOWS,
+    { aAt: 3, aHue: 4, aLife: 4, aSky: 4 },
+    mat(glowVert, glowFrag),
+    8,
+  );
+  const sparks = new Pool(
+    scene,
+    quad,
+    SPARKS,
+    { aAt: 3, aOut: 3, aHue: 4, aLife: 4, aSky: 4 },
+    mat(sparkVert, sparkFrag),
+    9,
+  );
   const c = new THREE.Color();
-  let now = 0, next = SHOW.length, travel = 0, pitch = 0;
+  let now = 0,
+    next = SHOW.length,
+    travel = 0,
+    pitch = 0;
 
   function spark(x, y, z, ox, oy, oz, hue, bright, life, wide, drag, fall) {
-    const i = sparks.take(now + life), a = sparks.a;
+    const i = sparks.take(now + life),
+      a = sparks.a;
     c.setHex(hue);
     a.aAt.setXYZ(i, x, y, z);
     a.aOut.setXYZ(i, ox, oy, oz);
@@ -98,8 +144,13 @@ export function createFireworks({ scene, onBurst = () => {} }) {
   }
 
   function shell([, x, y, ahead, size, kind, hue, second], calm) {
-    const z = -ahead, few = calm ? 0.45 : 1;
-    if (calm) { const away = Math.hypot(x, y) || 1; x += ((x || 1) / away) * 70; y += 20; } // to the sides, not over us
+    const z = -ahead,
+      few = calm ? 0.45 : 1;
+    if (calm) {
+      const away = Math.hypot(x, y) || 1;
+      x += ((x || 1) / away) * 70;
+      y += 20;
+    } // to the sides, not over us
     const i = glows.take(now + 1.5);
     c.setHex(hue);
     glows.a.aAt.setXYZ(i, x, y, z);
@@ -107,14 +158,48 @@ export function createFireworks({ scene, onBurst = () => {} }) {
     glows.a.aLife.setXYZW(i, now, 1.5, size * 1.7, 0);
     glows.a.aSky.setXYZW(i, travel, pitch, 0, 0);
     const ball = (count, r, color, life, drag, fall) => {
-      for (let k = 0; k < count * few; k++) { // evenly over a sphere, a little ragged
-        const h = 1 - (2 * (k + 0.5)) / (count * few), a = k * 2.39996 + Math.random() * 0.25, f = Math.sqrt(1 - h * h), v = r * (0.9 + 0.16 * Math.random());
-        spark(x, y, z, Math.cos(a) * f * v, h * v, Math.sin(a) * f * v, color, 1.5, life * (0.75 + 0.35 * Math.random()), 0.34, drag, fall);
+      for (let k = 0; k < count * few; k++) {
+        // evenly over a sphere, a little ragged
+        const h = 1 - (2 * (k + 0.5)) / (count * few),
+          a = k * 2.39996 + Math.random() * 0.25,
+          f = Math.sqrt(1 - h * h),
+          v = r * (0.9 + 0.16 * Math.random());
+        spark(
+          x,
+          y,
+          z,
+          Math.cos(a) * f * v,
+          h * v,
+          Math.sin(a) * f * v,
+          color,
+          1.5,
+          life * (0.75 + 0.35 * Math.random()),
+          0.34,
+          drag,
+          fall,
+        );
       }
     };
     if (kind === 'hoop') {
       const count = 96 * few;
-      for (let k = 0; k < count; k++) { const a = (k / count) * Math.PI * 2, v = size * (0.97 + 0.06 * Math.random()); spark(x, y, z, Math.cos(a) * v, Math.sin(a) * v, (Math.random() - 0.5) * 5, hue, 1.7, 2.3, 0.42, 2.6, 0); }
+      for (let k = 0; k < count; k++) {
+        const a = (k / count) * Math.PI * 2,
+          v = size * (0.97 + 0.06 * Math.random());
+        spark(
+          x,
+          y,
+          z,
+          Math.cos(a) * v,
+          Math.sin(a) * v,
+          (Math.random() - 0.5) * 5,
+          hue,
+          1.7,
+          2.3,
+          0.42,
+          2.6,
+          0,
+        );
+      }
     } else if (kind === 'willow') ball(150, size, hue, 2.7, 1.5, 5);
     else {
       ball(kind === 'double' ? 130 : 160, size, hue, 2.2, 2.4, 2.2);
@@ -124,13 +209,23 @@ export function createFireworks({ scene, onBurst = () => {} }) {
   }
 
   /** The climb of a shell from the city, for the first few, while there is still a city to see. */
-  const rocket = ([, x, y, ahead]) => { const rise = 120, up = 0.5; spark(x, y - rise, -ahead + 115, 0, rise / (1 - Math.exp(-1.1)), 0, PALE, 0.9, up, 0.5, 2.2, 0); };
+  const rocket = ([, x, y, ahead]) => {
+    const rise = 120,
+      up = 0.5;
+    spark(x, y - rise, -ahead + 115, 0, rise / (1 - Math.exp(-1.1)), 0, PALE, 0.9, up, 0.5, 2.2, 0);
+  };
   let lit = SHOW.length;
 
   return {
-    start() { next = lit = 0; },
+    start() {
+      next = lit = 0;
+    },
     /** No sparks left, as if long ago. */
-    clear() { next = lit = SHOW.length; now += 100; sparks.until = glows.until = 0; },
+    clear() {
+      next = lit = SHOW.length;
+      now += 100;
+      sparks.until = glows.until = 0;
+    },
     update(dt, ascent, calm) {
       now += dt;
       u.uRate.value = dt > 0 ? (ascent.travel - travel) / dt : u.uRate.value;
@@ -139,7 +234,8 @@ export function createFireworks({ scene, onBurst = () => {} }) {
       u.uNow.value = now;
       while (lit < 4 && ascent.t >= SHOW[lit][0] - 0.5) rocket(SHOW[lit++]);
       while (next < SHOW.length && ascent.t >= SHOW[next][0]) shell(SHOW[next++], calm);
-      glows.flush(now); sparks.flush(now);
+      glows.flush(now);
+      sparks.flush(now);
     },
     resize() {},
   };

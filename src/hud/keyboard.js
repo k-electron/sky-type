@@ -79,9 +79,18 @@ void main() {
 export async function createKeyboardHud({ canvas }) {
   const font = '"Saira"';
   const symbols = '"Geist Mono"'; // clearer brackets and asterisk at this size
-  await Promise.all([document.fonts.load(`500 20px ${font}`), document.fonts.load(`500 12px ${font}`), document.fonts.load(`20px ${symbols}`)]).catch(() => {});
+  await Promise.all([
+    document.fonts.load(`500 20px ${font}`),
+    document.fonts.load(`500 12px ${font}`),
+    document.fonts.load(`20px ${symbols}`),
+  ]).catch(() => {});
 
-  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: false, premultipliedAlpha: true });
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    alpha: true,
+    antialias: false,
+    premultipliedAlpha: true,
+  });
   renderer.setClearColor(0, 0);
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace; // colours here are authored as display values
   const scene = new THREE.Scene();
@@ -98,16 +107,36 @@ export async function createKeyboardHud({ canvas }) {
     geo.setAttribute(name, a);
     return a;
   };
-  const rect = attr('aRect', 4), color = attr('aColor', 3), uv = attr('aUv', 4), state = attr('aState', 4), heat = attr('aHeat', 4);
+  const rect = attr('aRect', 4),
+    color = attr('aColor', 3),
+    uv = attr('aUv', 4),
+    state = attr('aState', 4),
+    heat = attr('aHeat', 4);
   const c = new THREE.Color();
-  KEYS.forEach((k, i) => { c.setHex(k.color, THREE.LinearSRGBColorSpace); color.setXYZ(i, c.r, c.g, c.b); });
+  KEYS.forEach((k, i) => {
+    c.setHex(k.color, THREE.LinearSRGBColorSpace);
+    color.setXYZ(i, c.r, c.g, c.b);
+  });
 
   const atlasCanvas = document.createElement('canvas');
   let atlas = null;
   const mat = new THREE.ShaderMaterial({
-    vertexShader: vert, fragmentShader: frag, transparent: true, depthTest: false, side: THREE.DoubleSide,
-    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-    uniforms: { uAtlas: { value: null }, uTime: { value: 0 }, uBoot: { value: 0 }, uDim: { value: 1 }, uPower: { value: 1 }, uMid: { value: 1 } },
+    vertexShader: vert,
+    fragmentShader: frag,
+    transparent: true,
+    depthTest: false,
+    side: THREE.DoubleSide,
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
+    uniforms: {
+      uAtlas: { value: null },
+      uTime: { value: 0 },
+      uBoot: { value: 0 },
+      uDim: { value: 1 },
+      uPower: { value: 1 },
+      uMid: { value: 1 },
+    },
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
@@ -146,7 +175,14 @@ export async function createKeyboardHud({ canvas }) {
       } else if (k.shifted) {
         const digit = k.row < 2; // tall glyphs need the smaller size to clear the one above
         glyph(k.shifted, r.left + u * 0.15, r.top + u * 0.27, u * 0.33, 'left', 400, symbols);
-        glyph(k.label, r.left + u * 0.16, r.top + u * (digit ? 0.66 : 0.64), u * (digit ? 0.36 : 0.46), 'left', digit ? 500 : 600);
+        glyph(
+          k.label,
+          r.left + u * 0.16,
+          r.top + u * (digit ? 0.66 : 0.64),
+          u * (digit ? 0.36 : 0.46),
+          'left',
+          digit ? 500 : 600,
+        );
       } else if (k.label) {
         glyph(k.label, r.left + u * 0.16, r.top + u * 0.34, u * 0.42, 'left');
       }
@@ -164,13 +200,20 @@ export async function createKeyboardHud({ canvas }) {
     mat.uniforms.uAtlas.value = atlas;
     KEYS.forEach((k, i) => {
       const r = layout.rects[k.code];
-      uv.setXYZW(i, (r.left - left) / w, (r.top - top) / h, (r.left + r.w - left) / w, (r.top + r.h - top) / h);
+      uv.setXYZW(
+        i,
+        (r.left - left) / w,
+        (r.top - top) / h,
+        (r.left + r.w - left) / w,
+        (r.top + r.h - top) / h,
+      );
     });
     uv.needsUpdate = true;
   }
 
   const hud = {
-    renderer, hands,
+    renderer,
+    hands,
     resize(layout) {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       renderer.setPixelRatio(dpr);
@@ -179,28 +222,55 @@ export async function createKeyboardHud({ canvas }) {
       camera.bottom = layout.height;
       camera.updateProjectionMatrix();
       mat.uniforms.uMid.value = layout.width / 2;
-      KEYS.forEach((k, i) => { const r = layout.rects[k.code]; rect.setXYZW(i, r.cx, r.cy, r.w, r.h); });
+      KEYS.forEach((k, i) => {
+        const r = layout.rects[k.code];
+        rect.setXYZW(i, r.cx, r.cy, r.w, r.h);
+      });
       rect.needsUpdate = true;
       drawAtlas(layout, dpr);
       hands.resize(layout);
     },
-    press(code) { const l = live[index[code]]; if (l) l.press = 1; },
-    wrong(code) { const l = live[index[code]]; if (l) l.err = 1; },
+    press(code) {
+      const l = live[index[code]];
+      if (l) l.press = 1;
+    },
+    wrong(code) {
+      const l = live[index[code]];
+      if (l) l.err = 1;
+    },
     /** map of code -> [cssColorHex, strength 0..1], or null to clear */
     setHeat(map) {
       KEYS.forEach((k, i) => {
         const h = map?.[k.code];
-        if (h) { c.setHex(h[0], THREE.LinearSRGBColorSpace); heat.setXYZW(i, c.r, c.g, c.b, h[1]); } else heat.setXYZW(i, 0, 0, 0, 0);
+        if (h) {
+          c.setHex(h[0], THREE.LinearSRGBColorSpace);
+          heat.setXYZW(i, c.r, c.g, c.b, h[1]);
+        } else heat.setXYZW(i, 0, 0, 0, 0);
       });
       heat.needsUpdate = true;
     },
     /** power: 1 lit, 0 gone. targetCode: key whose ship is in range. nearCode: key of the ship on its way in. */
-    update(dt, t, { targetCode = null, nearCode = null, nearness = 0, boot = 1, dim = 1, power = 1, hands: pose = {} }) {
+    update(
+      dt,
+      t,
+      {
+        targetCode = null,
+        nearCode = null,
+        nearness = 0,
+        boot = 1,
+        dim = 1,
+        power = 1,
+        hands: pose = {},
+      },
+    ) {
       live.forEach((l, i) => {
         const code = KEYS[i].code;
         l.press = Math.max(0, l.press - dt / 0.16);
         l.err = Math.max(0, l.err - dt / 0.35);
-        l.target = code === targetCode ? Math.min(1, l.target + dt / 0.05) : Math.max(0, l.target - dt / 0.07);
+        l.target =
+          code === targetCode
+            ? Math.min(1, l.target + dt / 0.05)
+            : Math.max(0, l.target - dt / 0.07);
         const near = code === nearCode ? nearness : 0;
         l.near += (near - l.near) * Math.min(1, dt * 24);
         state.setXYZW(i, l.press * l.press, l.target, l.near, l.err);

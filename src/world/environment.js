@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { COMMON, CLIP } from './env-glsl.js';
 import { FOV } from '../layout.js';
+import { CLIP, COMMON } from './env-glsl.js';
 
 // A canyon of smooth towers in night mist. The camera never moves: the city streams past it
 // along z, and banking only ever rolls around the view axis, so the vanishing point stays put. Nothing solid comes closer to that axis
@@ -21,7 +21,8 @@ const instanced = (base, attrs, count) => {
   const g = new THREE.InstancedBufferGeometry();
   g.index = base.index;
   for (const k in base.attributes) g.setAttribute(k, base.attributes[k]);
-  for (const [name, [data, size]] of Object.entries(attrs)) g.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(data), size));
+  for (const [name, [data, size]] of Object.entries(attrs))
+    g.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(data), size));
   g.instanceCount = count;
   return g;
 };
@@ -326,11 +327,26 @@ export function createEnvironment({ scene, layout }) {
   nose.add(city);
 
   const shared = {
-    uAspect: { value: 1.6 }, uAxis: { value: 0 }, uTime: { value: 0 }, uSpeed: { value: 0.3 }, uHeat: { value: 0 }, uDawn: { value: 0 },
-    uScroll: { value: 0 }, uStreet: { value: 0 }, uRain: { value: 0 }, uStreak: { value: 0.3 }, uEcho: { value: new THREE.Color(0) },
-    uLift: { value: 0 }, uAlt: { value: 0 }, uCloud: { value: 0 }, uSpace: { value: 0 }, uTravel: { value: 0 }, uBlack: { value: 0 },
+    uAspect: { value: 1.6 },
+    uAxis: { value: 0 },
+    uTime: { value: 0 },
+    uSpeed: { value: 0.3 },
+    uHeat: { value: 0 },
+    uDawn: { value: 0 },
+    uScroll: { value: 0 },
+    uStreet: { value: 0 },
+    uRain: { value: 0 },
+    uStreak: { value: 0.3 },
+    uEcho: { value: new THREE.Color(0) },
+    uLift: { value: 0 },
+    uAlt: { value: 0 },
+    uCloud: { value: 0 },
+    uSpace: { value: 0 },
+    uTravel: { value: 0 },
+    uBlack: { value: 0 },
   };
-  const make = (vertexShader, fragmentShader, extra = {}) => new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms: shared, ...extra });
+  const make = (vertexShader, fragmentShader, extra = {}) =>
+    new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms: shared, ...extra });
   const add = (geo, mat, order) => {
     const m = new THREE.Mesh(geo, mat);
     m.frustumCulled = false;
@@ -338,32 +354,70 @@ export function createEnvironment({ scene, layout }) {
     city.add(m);
     return m;
   };
-  const additive = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, side: THREE.DoubleSide };
+  const additive = {
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneFactor,
+    side: THREE.DoubleSide,
+  };
 
   // sky: one triangle over the whole screen, never banked
   const tri = new THREE.BufferGeometry();
-  tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
-  const sky = new THREE.Mesh(tri, make(`varying vec4 vClip; void main() { gl_Position = vec4(position.xy, 1., 1.); ${CLIP} }`, SKY_FRAG, { depthTest: false, depthWrite: false }));
+  tri.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3),
+  );
+  const sky = new THREE.Mesh(
+    tri,
+    make(
+      `varying vec4 vClip; void main() { gl_Position = vec4(position.xy, 1., 1.); ${CLIP} }`,
+      SKY_FRAG,
+      { depthTest: false, depthWrite: false },
+    ),
+  );
   sky.frustumCulled = false;
   sky.renderOrder = -100;
   scene.add(sky);
 
   // Unit prism with a squircle footprint, so towers have no hard corners at any proportion.
   function monolith(seg = 44, n = 5) {
-    const pos = [], nor = [], uv = [], idx = [], ring = [];
-    const p = (v) => Math.sign(v) * Math.abs(v) ** (2 / n), g = (v) => Math.sign(v) * Math.abs(v * 2) ** (n - 1);
+    const pos = [],
+      nor = [],
+      uv = [],
+      idx = [],
+      ring = [];
+    const p = (v) => Math.sign(v) * Math.abs(v) ** (2 / n),
+      g = (v) => Math.sign(v) * Math.abs(v * 2) ** (n - 1);
     let run = 0;
     for (let i = 0; i <= seg; i++) {
-      const a = (i / seg) * Math.PI * 2, x = p(Math.cos(a)) / 2, z = p(Math.sin(a)) / 2;
+      const a = (i / seg) * Math.PI * 2,
+        x = p(Math.cos(a)) / 2,
+        z = p(Math.sin(a)) / 2;
       if (i) run += Math.hypot(x - ring[i - 1][0], z - ring[i - 1][1]);
       ring.push([x, z, run]);
     }
-    for (const [x, z, r] of ring) for (const y of [-0.5, 0.5]) { pos.push(x, y, z); nor.push(g(x), 0, g(z)); uv.push(r / run, y); }
-    for (let i = 0; i < seg; i++) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+    for (const [x, z, r] of ring)
+      for (const y of [-0.5, 0.5]) {
+        pos.push(x, y, z);
+        nor.push(g(x), 0, g(z));
+        uv.push(r / run, y);
+      }
+    for (let i = 0; i < seg; i++) {
+      const k = i * 2;
+      idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
+    }
     for (const y of [-0.5, 0.5]) {
       const c = pos.length / 3;
-      pos.push(0, y, 0); nor.push(0, y, 0); uv.push(0, y);
-      for (const [x, z, r] of ring) { pos.push(x, y, z); nor.push(0, y, 0); uv.push(r / run, y); }
+      pos.push(0, y, 0);
+      nor.push(0, y, 0);
+      uv.push(0, y);
+      for (const [x, z, r] of ring) {
+        pos.push(x, y, z);
+        nor.push(0, y, 0);
+        uv.push(r / run, y);
+      }
       for (let i = 1; i <= seg; i++) idx.push(c, c + i, c + i + 1);
     }
     const geo = new THREE.BufferGeometry();
@@ -376,66 +430,126 @@ export function createEnvironment({ scene, layout }) {
 
   // towers
   {
-    const r = rng(7), pos = [], size = [], seed = [];
-    const push = (x, bottom, topY, z, w, d, s, b = 0) => { pos.push(x, (bottom + topY) / 2, z); size.push(w, topY - bottom, d); seed.push(s, b); };
+    const r = rng(7),
+      pos = [],
+      size = [],
+      seed = [];
+    const push = (x, bottom, topY, z, w, d, s, b = 0) => {
+      pos.push(x, (bottom + topY) / 2, z);
+      size.push(w, topY - bottom, d);
+      seed.push(s, b);
+    };
     for (const side of [-1, 1]) {
-      for (let z = 0; z < LENGTH; ) { // front row: broken up so the mist shows through
-        const d = 24 + r() * 34, w = 24 + r() * 22;
+      for (let z = 0; z < LENGTH; ) {
+        // front row: broken up so the mist shows through
+        const d = 24 + r() * 34,
+          w = 24 + r() * 22;
         const topY = r() < 0.3 ? -30 + r() * 28 : 12 + r() ** 1.5 * 130;
         push(side * (WALL + w / 2 + r() * 10), STREET, topY, z + d / 2, w, d, r());
         z += d + (r() < 0.4 ? 26 + r() * 34 : 7 + r() * 8);
       }
-      for (let z = 10; z < LENGTH; ) { // second row
-        const d = 34 + r() * 44, w = 36 + r() * 34;
+      for (let z = 10; z < LENGTH; ) {
+        // second row
+        const d = 34 + r() * 44,
+          w = 36 + r() * 34;
         push(side * (142 + r() * 40), STREET, 70 + r() ** 1.3 * 210, z + d / 2, w, d, r());
         z += d + 26 + r() * 60;
       }
-      for (let z = 30; z < LENGTH; ) { // skyline
-        const d = 50 + r() * 60, w = 60 + r() * 50;
+      for (let z = 30; z < LENGTH; ) {
+        // skyline
+        const d = 50 + r() * 60,
+          w = 60 + r() * 50;
         push(side * (280 + r() * 120), STREET, 150 + r() * 280, z + d / 2, w, d, r());
         z += d + 80 + r() * 110;
       }
     }
-    for (let z = 160; z < LENGTH; z += 380 + r() * 200) { // skybridges, always overhead
+    for (let z = 160; z < LENGTH; z += 380 + r() * 200) {
+      // skybridges, always overhead
       const y = 52 + r() * 50;
       push(0, y, y + 5, z, WALL * 2 + 40, 9 + r() * 6, 0.5, 1);
     }
-    add(instanced(monolith(), { aPos: [pos, 3], aSize: [size, 3], aSeed: [seed, 2] }, pos.length / 3), make(TOWER_VERT, TOWER_FRAG, { side: THREE.DoubleSide }), -90);
+    add(
+      instanced(monolith(), { aPos: [pos, 3], aSize: [size, 3], aSeed: [seed, 2] }, pos.length / 3),
+      make(TOWER_VERT, TOWER_FRAG, { side: THREE.DoubleSide }),
+      -90,
+    );
   }
 
   // light blades standing off the canyon walls, and now and then a pane of drifting light
   {
-    const r = rng(23), pos = [], size = [], look = [];
-    for (const side of [-1, 1]) for (let z = 20; z < LENGTH; z += 44 + r() * 58) {
-      const pane = r() < 0.24;
-      const w = pane ? 14 + r() * 12 : 3, h = pane ? 30 + r() * 26 : 26 + r() * 52;
-      pos.push(side * (WALL + (pane ? 4 - w / 2 : -2 - r() * 6)), pane ? 40 + r() * 34 : -26 + r() * 56, z);
-      size.push(w, h);
-      look.push(r(), r(), pane ? 1 : 0, 0);
-    }
-    add(instanced(new THREE.PlaneGeometry(1, 1), { aPos: [pos, 3], aSize: [size, 2], aLook: [look, 4] }, pos.length / 3), make(SIGN_VERT, SIGN_FRAG, additive), -80);
+    const r = rng(23),
+      pos = [],
+      size = [],
+      look = [];
+    for (const side of [-1, 1])
+      for (let z = 20; z < LENGTH; z += 44 + r() * 58) {
+        const pane = r() < 0.24;
+        const w = pane ? 14 + r() * 12 : 3,
+          h = pane ? 30 + r() * 26 : 26 + r() * 52;
+        pos.push(
+          side * (WALL + (pane ? 4 - w / 2 : -2 - r() * 6)),
+          pane ? 40 + r() * 34 : -26 + r() * 56,
+          z,
+        );
+        size.push(w, h);
+        look.push(r(), r(), pane ? 1 : 0, 0);
+      }
+    add(
+      instanced(
+        new THREE.PlaneGeometry(1, 1),
+        { aPos: [pos, 3], aSize: [size, 2], aLook: [look, 4] },
+        pos.length / 3,
+      ),
+      make(SIGN_VERT, SIGN_FRAG, additive),
+      -80,
+    );
   }
 
   // traffic: a few busy lanes per side plus the road far below
   {
-    const r = rng(41), pos = [], lane = [];
+    const r = rng(41),
+      pos = [],
+      lane = [];
     const lanes = [];
     for (const side of [-1, 1]) {
-      lanes.push([side * 34, 24, side, 46], [side * 44, 40, -side, 34], [side * 50, 9, side, 34], [side * 38, -22, -side, 34], [side * 52, -40, side, 30]);
+      lanes.push(
+        [side * 34, 24, side, 46],
+        [side * 44, 40, -side, 34],
+        [side * 50, 9, side, 34],
+        [side * 38, -22, -side, 34],
+        [side * 52, -40, side, 30],
+      );
       lanes.push([side * 11, STREET + 3, side, 40], [side * 33, STREET + 3, side, 36]);
     }
-    for (const [x, y, dir, n] of lanes) for (let i = 0; i < n; i++) {
-      pos.push(x + (r() - 0.5) * 3, y + (r() - 0.5) * 2, r() * LENGTH);
-      lane.push(dir > 0 ? -30 - r() * 14 : 60 + r() * 30, 7 + r() * 9, dir > 0 ? 0 : 1);
-    }
-    add(instanced(new THREE.PlaneGeometry(1, 1), { aPos: [pos, 3], aLane: [lane, 3] }, pos.length / 3), make(CAR_VERT, CAR_FRAG, additive), -70);
+    for (const [x, y, dir, n] of lanes)
+      for (let i = 0; i < n; i++) {
+        pos.push(x + (r() - 0.5) * 3, y + (r() - 0.5) * 2, r() * LENGTH);
+        lane.push(dir > 0 ? -30 - r() * 14 : 60 + r() * 30, 7 + r() * 9, dir > 0 ? 0 : 1);
+      }
+    add(
+      instanced(
+        new THREE.PlaneGeometry(1, 1),
+        { aPos: [pos, 3], aLane: [lane, 3] },
+        pos.length / 3,
+      ),
+      make(CAR_VERT, CAR_FRAG, additive),
+      -70,
+    );
   }
 
   // street
   {
     const g = new THREE.BufferGeometry();
-    const w = 420, f = -2600, n = 5;
-    g.setAttribute('position', new THREE.Float32BufferAttribute([-w, STREET, n, w, STREET, n, w, STREET, f, -w, STREET, f], 3));
+    const w = 420,
+      f = -2600,
+      n = 5;
+    g.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute(
+        [-w, STREET, n, w, STREET, n, w, STREET, f, -w, STREET, f],
+        3,
+      ),
+    );
     g.setIndex([0, 1, 2, 0, 2, 3]);
     add(g, make(STREET_VERT, STREET_FRAG, { side: THREE.DoubleSide }), -95);
   }
@@ -443,10 +557,15 @@ export function createEnvironment({ scene, layout }) {
   // rain. Every drop stays further from the view axis than any ship, so none crosses one.
   let rain;
   {
-    const r = rng(77), pos = [], drop = [];
+    const r = rng(77),
+      pos = [],
+      drop = [];
     for (let i = 0; i < 300; i++) {
       const d = [r() * Math.PI * 2, 15 + r() ** 0.7 * 60, r() * 260, 0.7 + r() * 0.6];
-      for (const end of [0, 1]) { pos.push(end, 0, 0); drop.push(...d); }
+      for (const end of [0, 1]) {
+        pos.push(end, 0, 0);
+        drop.push(...d);
+      }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -458,30 +577,55 @@ export function createEnvironment({ scene, layout }) {
   }
 
   // just outside the windscreen, so the frame stays in front. No ships are left by now.
-  const rays = new THREE.Mesh(tri, make(`varying vec4 vClip; void main() { vec4 d = projectionMatrix * vec4(0., 0., -9., 1.); gl_Position = vec4(position.xy, d.z / d.w, 1.); ${CLIP} }`, RAY_FRAG, additive));
+  const rays = new THREE.Mesh(
+    tri,
+    make(
+      `varying vec4 vClip; void main() { vec4 d = projectionMatrix * vec4(0., 0., -9., 1.); gl_Position = vec4(position.xy, d.z / d.w, 1.); ${CLIP} }`,
+      RAY_FRAG,
+      additive,
+    ),
+  );
   rays.frustumCulled = false;
   rays.renderOrder = -50;
   rays.visible = false;
   scene.add(rays);
-  const veil = new THREE.Mesh(tri, make(rays.material.vertexShader, VEIL_FRAG, { transparent: true, depthWrite: false }));
+  const veil = new THREE.Mesh(
+    tri,
+    make(rays.material.vertexShader, VEIL_FRAG, { transparent: true, depthWrite: false }),
+  );
   veil.frustumCulled = false;
   veil.renderOrder = -40;
   veil.visible = false;
   scene.add(veil);
 
-  let dawn = 0, dawning = false, bank = 0;
-  const echo = new THREE.Color(0), hue = new THREE.Color();
+  let dawn = 0,
+    dawning = false,
+    bank = 0;
+  const echo = new THREE.Color(0),
+    hue = new THREE.Color();
   const env = {
-    resize(l) { shared.uAspect.value = l.width / l.height; shared.uAxis.value = 1 - 2 * (l.vanish.y / l.height); },
-    celebrate() { dawning = true; },
+    resize(l) {
+      shared.uAspect.value = l.width / l.height;
+      shared.uAxis.value = 1 - 2 * (l.vanish.y / l.height);
+    },
+    celebrate() {
+      dawning = true;
+    },
     /** Somewhere else at once, back in the city or up in space: no flight there, just out of the dark. */
-    arrive() { dawn = 0; dawning = false; shared.uBlack.value = 1; },
+    arrive() {
+      dawn = 0;
+      dawning = false;
+      shared.uBlack.value = 1;
+    },
     /** A kill lights the wet street and the mist in its own colour, more so on a streak. */
-    hit(color, heat) { echo.lerp(hue.setHex(color).multiplyScalar(0.25 + 0.75 * heat), 0.5); },
+    hit(color, heat) {
+      echo.lerp(hue.setHex(color).multiplyScalar(0.25 + 0.75 * heat), 0.5);
+    },
     update(dt, t, s) {
       if (s.phase === 'intro' || s.phase === 'ready') dawning = false;
       dawn = Math.max(0, Math.min(1, dawn + (dawning ? dt / 2 : -dt / 0.7)));
-      const up = s.ascent, level = 70 + 250 * s.speed + 110 * s.heat;
+      const up = s.ascent,
+        level = 70 + 250 * s.speed + 110 * s.heat;
       const v = up.t > 0 ? Math.max(level, up.speed) * Math.cos(up.pitch) : level;
       nose.rotation.x = -up.pitch;
       city.position.y = -up.altitude;
@@ -497,8 +641,11 @@ export function createEnvironment({ scene, layout }) {
       shared.uTime.value = t;
       shared.uSpeed.value = s.speed;
       echo.multiplyScalar(Math.exp(-dt * 1.6));
-      const k = Math.min(1, dt * 5), e = shared.uEcho.value; // eased, so fast typing glows instead of flickering
-      e.r += (echo.r - e.r) * k; e.g += (echo.g - e.g) * k; e.b += (echo.b - e.b) * k;
+      const k = Math.min(1, dt * 5),
+        e = shared.uEcho.value; // eased, so fast typing glows instead of flickering
+      e.r += (echo.r - e.r) * k;
+      e.g += (echo.g - e.g) * k;
+      e.b += (echo.b - e.b) * k;
       shared.uHeat.value += (s.heat - shared.uHeat.value) * Math.min(1, dt * 2.5);
       shared.uDawn.value = dawn * dawn * (3 - 2 * dawn);
       rays.visible = dawn > 0 && up.space < 1;

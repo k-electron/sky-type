@@ -149,10 +149,43 @@ export function createFleet({ scene }) {
   root.name = 'fleet';
   scene.add(root);
 
-  const hullMat = new THREE.ShaderMaterial({ vertexShader: hullVert, fragmentShader: hullFrag, transparent: true, side: THREE.DoubleSide,
-    uniforms: { uFlare: { value: 0 }, uLegend: { value: 1 }, uHue: { value: null }, uFar: { value: 0 }, uFade: { value: 1 }, uGhost: { value: 0 }, uDock: { value: 0 }, uTime: { value: 0 }, uSeed: { value: 0 }, uSize: { value: null }, uTurn: { value: null } } });
-  const laneMat = new THREE.ShaderMaterial({ vertexShader: laneVert, fragmentShader: laneFrag, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-    uniforms: { uHue: { value: null }, uAt: { value: null }, uNear: { value: RANGE }, uLong: { value: 40 }, uWide: { value: 0.05 }, uPower: { value: 0 }, uTime: { value: 0 }, uTrail: { value: 0 } } });
+  const hullMat = new THREE.ShaderMaterial({
+    vertexShader: hullVert,
+    fragmentShader: hullFrag,
+    transparent: true,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uFlare: { value: 0 },
+      uLegend: { value: 1 },
+      uHue: { value: null },
+      uFar: { value: 0 },
+      uFade: { value: 1 },
+      uGhost: { value: 0 },
+      uDock: { value: 0 },
+      uTime: { value: 0 },
+      uSeed: { value: 0 },
+      uSize: { value: null },
+      uTurn: { value: null },
+    },
+  });
+  const laneMat = new THREE.ShaderMaterial({
+    vertexShader: laneVert,
+    fragmentShader: laneFrag,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uHue: { value: null },
+      uAt: { value: null },
+      uNear: { value: RANGE },
+      uLong: { value: 40 },
+      uWide: { value: 0.05 },
+      uPower: { value: 0 },
+      uTime: { value: 0 },
+      uTrail: { value: 0 },
+    },
+  });
 
   // enough rows that depth stays geometric along the ribbon
   const laneGeo = new THREE.PlaneGeometry(1, 1, 1, 24);
@@ -183,14 +216,36 @@ export function createFleet({ scene }) {
   });
   const lanes = [ribbon(10), ribbon(10)];
 
-  const S = new THREE.Matrix4(), R = new THREE.Matrix4(), M = new THREE.Matrix4(), E = new THREE.Euler();
+  const S = new THREE.Matrix4(),
+    R = new THREE.Matrix4(),
+    M = new THREE.Matrix4(),
+    E = new THREE.Euler();
   const next = { uNext: { value: new THREE.Vector4(0, -99, 1, 1) }, uNear: { value: 0 } }; // the ship coming in, for the wrecks to clear
   // Ships that have been hit. Each kill takes the oldest wreck, so a flurry never runs out.
-  const wreckMat = new THREE.ShaderMaterial({ vertexShader: wreckVert, fragmentShader: hullFrag, defines: { WRECK: 1 }, transparent: true, side: THREE.DoubleSide,
-    uniforms: { ...THREE.UniformsUtils.clone(hullMat.uniforms), uAt: { value: null }, uPush: { value: null }, uAge: { value: 0 }, uLife: { value: 1 }, uForce: { value: 1 }, uSpread: { value: 0 } } });
+  const wreckMat = new THREE.ShaderMaterial({
+    vertexShader: wreckVert,
+    fragmentShader: hullFrag,
+    defines: { WRECK: 1 },
+    transparent: true,
+    side: THREE.DoubleSide,
+    uniforms: {
+      ...THREE.UniformsUtils.clone(hullMat.uniforms),
+      uAt: { value: null },
+      uPush: { value: null },
+      uAge: { value: 0 },
+      uLife: { value: 1 },
+      uForce: { value: 1 },
+      uSpread: { value: 0 },
+    },
+  });
   const wrecks = Array.from({ length: WRECKS }, () => {
     const mat = wreckMat.clone();
-    Object.assign(mat.uniforms, next, { uHue: { value: new THREE.Color() }, uSize: { value: new THREE.Vector2(1, 1) }, uAt: { value: new THREE.Vector3() }, uPush: { value: new THREE.Vector3() } });
+    Object.assign(mat.uniforms, next, {
+      uHue: { value: new THREE.Color() },
+      uSize: { value: new THREE.Vector2(1, 1) },
+      uAt: { value: new THREE.Vector3() },
+      uPush: { value: new THREE.Vector3() },
+    });
     const mesh = new THREE.Mesh(hulls.small[0].wreck, mat);
     mesh.frustumCulled = false;
     mesh.renderOrder = 11.5; // before the living, which are drawn over it
@@ -199,17 +254,31 @@ export function createFleet({ scene }) {
     root.add(mesh);
     return { mesh, u: mat.uniforms, age: Infinity };
   });
-  let turnOf = 0, calmNow = false, legendNow = 1;
+  let turnOf = 0,
+    calmNow = false,
+    legendNow = 1;
 
-  const hullOf = (ship) => (ship.w > ship.h * 3 ? hulls.wide : hulls.small[(ship.i * 7 + ship.code.charCodeAt(ship.code.length - 1)) % 3]);
+  const hullOf = (ship) =>
+    ship.w > ship.h * 3
+      ? hulls.wide
+      : hulls.small[(ship.i * 7 + ship.code.charCodeAt(ship.code.length - 1)) % 3];
   // lime is three times as bright as pink at the same value; even them out so bloom treats them alike
   function dye(color, hex) {
     color.setHex(hex);
-    return color.multiplyScalar(THREE.MathUtils.clamp((0.4 / (0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b)) ** 0.7, 0.55, 1.3));
+    return color.multiplyScalar(
+      THREE.MathUtils.clamp(
+        (0.4 / (0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b)) ** 0.7,
+        0.55,
+        1.3,
+      ),
+    );
   }
   const seedOf = (i) => (i * 0.618) % 1;
 
-  const slotOf = (i) => { for (const s of slots) if (s.i === i) return s; return null; };
+  const slotOf = (i) => {
+    for (const s of slots) if (s.i === i) return s;
+    return null;
+  };
 
   function claim(ship) {
     const s = slotOf(-1);
@@ -224,7 +293,8 @@ export function createFleet({ scene }) {
 
   function place(s, ship, dt, t, calm, legend) {
     const { x, y, w, h, depth, ahead, i } = ship;
-    if (s.shown !== ship.shown) { // the finger's colour, until the level drains it
+    if (s.shown !== ship.shown) {
+      // the finger's colour, until the level drains it
       s.shown = ship.shown;
       dye(s.u.uHue.value, ship.shown);
       s.trail.material.uniforms.uHue.value.setHex(ship.shown);
@@ -233,8 +303,12 @@ export function createFleet({ scene }) {
     const free = THREE.MathUtils.smoothstep(ahead, 0, 0.8);
     const sway = free * (calm ? 0.4 : 1);
     // the middle distance is where you can see them fly, so that is where they bank hardest
-    const flown = THREE.MathUtils.smoothstep(ahead, 0.15, 1.1) * (1 - THREE.MathUtils.smoothstep(ahead, 3.5, 6)) * (calm ? 0.3 : 1);
-    const roll = Math.sin(t * 1.7 + i * 2.4) * (0.24 * sway + 0.3 * flown) - Math.sign(x) * 0.2 * flown;
+    const flown =
+      THREE.MathUtils.smoothstep(ahead, 0.15, 1.1) *
+      (1 - THREE.MathUtils.smoothstep(ahead, 3.5, 6)) *
+      (calm ? 0.3 : 1);
+    const roll =
+      Math.sin(t * 1.7 + i * 2.4) * (0.24 * sway + 0.3 * flown) - Math.sign(x) * 0.2 * flown;
     const pitch = Math.sin(t * 1.3 + i * 1.1) * 0.12 * sway - 0.16 * free;
     const yaw = Math.cos(t * 1.1 + i * 1.9) * 0.16 * sway - Math.sign(x) * 0.12 * free;
     R.makeRotationFromEuler(E.set(pitch, yaw, w > h * 3 ? roll * 0.3 : roll));
@@ -242,9 +316,15 @@ export function createFleet({ scene }) {
     M.multiplyMatrices(R, S);
     // Lean the hull's length onto the sight line: at the key you look straight down its nose.
     const e = M.elements;
-    const kx = (x / depth) * (1 - free), ky = (y / depth) * (1 - free);
-    for (let c = 0; c < 12; c += 4) { e[c] -= e[c + 2] * kx; e[c + 1] -= e[c + 2] * ky; }
-    e[12] = x; e[13] = y; e[14] = -depth;
+    const kx = (x / depth) * (1 - free),
+      ky = (y / depth) * (1 - free);
+    for (let c = 0; c < 12; c += 4) {
+      e[c] -= e[c + 2] * kx;
+      e[c + 1] -= e[c + 2] * ky;
+    }
+    e[12] = x;
+    e[13] = y;
+    e[14] = -depth;
     s.mesh.matrix.copy(M);
     s.mesh.matrixWorldNeedsUpdate = true;
 
@@ -260,7 +340,11 @@ export function createFleet({ scene }) {
     s.u.uFar.value = THREE.MathUtils.smoothstep(ahead, 0, 2.4);
     const fade = 1 - THREE.MathUtils.smoothstep(ahead, FARTHEST - 0.9, FARTHEST);
     // Waiting its turn, the carrier spans half a row of keys someone may be hunting through: ghost it.
-    const waiting = w > h * 3 ? THREE.MathUtils.smoothstep(ahead, 0.05, 0.45) * (1 - THREE.MathUtils.smoothstep(ahead, 1.2, 2)) : 0;
+    const waiting =
+      w > h * 3
+        ? THREE.MathUtils.smoothstep(ahead, 0.05, 0.45) *
+          (1 - THREE.MathUtils.smoothstep(ahead, 1.2, 2))
+        : 0;
     s.u.uFade.value = fade;
     s.u.uGhost.value = waiting;
     s.mesh.visible = true;
@@ -294,7 +378,8 @@ export function createFleet({ scene }) {
     shatter({ x, y, w, h, i, code, color, from, heat = 0, rhythm = 0.42 }) {
       const k = wrecks[turnOf];
       turnOf = (turnOf + 1) % WRECKS;
-      const u = k.u, wide = w > h * 3;
+      const u = k.u,
+        wide = w > h * 3;
       k.age = 0;
       k.mesh.geometry = hullOf({ w, h, i, code }).wreck;
       k.color = color;
@@ -317,22 +402,36 @@ export function createFleet({ scene }) {
         k.u.uAge.value = k.age; // the first frame shows it whole and white-hot
         k.u.uTime.value = t;
         // a level can drain the colour while they fall
-        const hue = dye(k.u.uHue.value, s?.paint?.(k.color) ?? k.color), top = Math.max(hue.r, hue.g, hue.b);
+        const hue = dye(k.u.uHue.value, s?.paint?.(k.color) ?? k.color),
+          top = Math.max(hue.r, hue.g, hue.b);
         hue.multiplyScalar(0.6 + 0.4 * (1 - Math.min(hue.r, hue.g, hue.b) / top)); // grey lights all three channels, so it needs less to look as hot
         k.age += dt;
       }
       for (const slot of slots) slot.seen = false;
-      for (const ship of ships) { const slot = slotOf(ship.i); if (slot) slot.seen = true; }
-      for (const slot of slots) if (!slot.seen && slot.i !== -1) { slot.i = -1; slot.mesh.visible = slot.trail.visible = false; }
+      for (const ship of ships) {
+        const slot = slotOf(ship.i);
+        if (slot) slot.seen = true;
+      }
+      for (const slot of slots)
+        if (!slot.seen && slot.i !== -1) {
+          slot.i = -1;
+          slot.mesh.visible = slot.trail.visible = false;
+        }
       for (const ship of ships) {
         const slot = slotOf(ship.i) ?? claim(ship);
         if (slot) place(slot, ship, dt, t, s?.calm, s?.legend ?? 1);
       }
-      const near = ships[0], after = ships[1];
+      const near = ships[0],
+        after = ships[1];
       if (near) next.uNext.value.set(near.x, near.y, near.w, near.h);
       next.uNear.value = near ? THREE.MathUtils.clamp(1.6 - 1.6 * near.ahead, 0, 1) : 0;
       lane(lanes[0], near, near ? 0.5 * Math.max(0, 1 - Math.max(0, near.ahead - 1) / 3) : 0, t);
-      lane(lanes[1], after, after ? 0.17 * Math.max(0, 1 - Math.max(0, after.ahead - 1) / 3) : 0, t);
+      lane(
+        lanes[1],
+        after,
+        after ? 0.17 * Math.max(0, 1 - Math.max(0, after.ahead - 1) / 3) : 0,
+        t,
+      );
     },
     resize() {}, // sizes arrive with every ship, every frame
     vertices(i) {
@@ -340,7 +439,9 @@ export function createFleet({ scene }) {
       if (!s) return [];
       s.mesh.updateMatrixWorld(true);
       const p = s.mesh.geometry.attributes.position;
-      return Array.from({ length: p.count }, (_, k) => new THREE.Vector3().fromBufferAttribute(p, k).applyMatrix4(s.mesh.matrixWorld));
+      return Array.from({ length: p.count }, (_, k) =>
+        new THREE.Vector3().fromBufferAttribute(p, k).applyMatrix4(s.mesh.matrixWorld),
+      );
     },
   };
 }

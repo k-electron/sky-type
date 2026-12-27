@@ -6,14 +6,31 @@ import { FOV, muzzle } from '../layout.js';
 // at any aspect ratio and stays clear of the keyboard, the text strip and every ship's path.
 // Greys only: saturated colour belongs to keys, ships and lasers.
 
-const DEPTH = 6.4; // front of the shell: beyond the muzzles (depth 5), nearer than shoot range (12)
 const TAN = Math.tan((FOV * Math.PI) / 360);
 const AROUND = 320; // samples round the window
 
 // Cross-section of the shell, from the edge of the glass outwards: [offset in text units, depth].
 // A rounded lip, a flat, one shallow step, then a slow sweep back past the pilot.
-const PROFILE = [[0, 7.3], [0, 6.95], [0.008, 6.72], [0.03, 6.56], [0.07, 6.46], [0.12, 6.41], [0.18, 6.4], [0.27, 6.39],
-  [0.31, 6.37], [0.35, 6.31], [0.40, 6.27], [0.6, 6.25], [1.2, 6.2], [2.2, 6.08], [4, 5.9], [9, 5.6], [26, 5.3]];
+// The shell stays beyond the muzzles (depth 5) and nearer than shoot range (12).
+const PROFILE = [
+  [0, 7.3],
+  [0, 6.95],
+  [0.008, 6.72],
+  [0.03, 6.56],
+  [0.07, 6.46],
+  [0.12, 6.41],
+  [0.18, 6.4],
+  [0.27, 6.39],
+  [0.31, 6.37],
+  [0.35, 6.31],
+  [0.4, 6.27],
+  [0.6, 6.25],
+  [1.2, 6.2],
+  [2.2, 6.08],
+  [4, 5.9],
+  [9, 5.6],
+  [26, 5.3],
+];
 
 const vert = /* glsl */ `
 attribute vec2 aAt; // offset from the glass in text units, height on screen from 0 (bottom) to 1
@@ -58,16 +75,31 @@ export function createCockpit({ scene, layout }) {
   const root = new THREE.Group();
   scene.add(root);
   const u = {
-    uPass: { value: 0 }, uHeat: { value: 0 }, uDawn: { value: 0 },
-    uFlashL: { value: 0 }, uFlashR: { value: 0 }, uMuzzle: { value: new THREE.Vector3(4, -0.6, -5) },
+    uPass: { value: 0 },
+    uHeat: { value: 0 },
+    uDawn: { value: 0 },
+    uFlashL: { value: 0 },
+    uFlashR: { value: 0 },
+    uMuzzle: { value: new THREE.Vector3(4, -0.6, -5) },
   };
-  const skin = (r, g, b, gloss, shell) => new THREE.ShaderMaterial({
-    vertexShader: vert, fragmentShader: frag, side: THREE.DoubleSide,
-    uniforms: { ...u, uBase: { value: new THREE.Color(r, g, b) }, uGloss: { value: gloss }, uShell: { value: shell } },
-  });
-  const shellMat = skin(0.020, 0.022, 0.026, 0.7, 1);
+  const skin = (r, g, b, gloss, shell) =>
+    new THREE.ShaderMaterial({
+      vertexShader: vert,
+      fragmentShader: frag,
+      side: THREE.DoubleSide,
+      uniforms: {
+        ...u,
+        uBase: { value: new THREE.Color(r, g, b) },
+        uGloss: { value: gloss },
+        uShell: { value: shell },
+      },
+    });
+  const shellMat = skin(0.02, 0.022, 0.026, 0.7, 1);
   const gunMat = skin(0.105, 0.112, 0.126, 3.2, 0);
-  const bores = { L: new THREE.MeshBasicMaterial({ color: 0 }), R: new THREE.MeshBasicMaterial({ color: 0 }) };
+  const bores = {
+    L: new THREE.MeshBasicMaterial({ color: 0 }),
+    R: new THREE.MeshBasicMaterial({ color: 0 }),
+  };
 
   const guns = { L: null, R: null };
   const kick = { L: 0, R: 0 };
@@ -82,29 +114,65 @@ export function createCockpit({ scene, layout }) {
   /** The window's left half in px, top centre to bottom centre. Convex, so offsets never cross. */
   function visor(s) {
     const { width: W, height: H, board, u: key } = l;
-    const mid = W / 2, top = H * 0.02, side = W * 0.011, low = board.top + board.h;
+    const mid = W / 2,
+      top = H * 0.02,
+      side = W * 0.011,
+      low = board.top + board.h;
     const V = (x, y) => new THREE.Vector2(x, y);
     const bend = (a, b, c, d) => new THREE.CubicBezierCurve(a, b, c, d);
     // the corners cut in just far enough to stand behind the two stats
-    const c = V(s * 2.95, s * 2.02), run = V(0.89, -0.45);
-    const shoulder = V(side, Math.max(H * 0.40, s * 4.6)), hip = V(side, H * 0.62);
+    const c = V(s * 2.95, s * 2.02),
+      run = V(0.89, -0.45);
+    const shoulder = V(side, Math.max(H * 0.4, s * 4.6)),
+      hip = V(side, H * 0.62);
     const toe = V(board.left - key * 0.1, low + H * 0.013);
     const path = new THREE.CurvePath();
-    path.add(bend(V(mid, top), V(mid - (mid - s * 6) * 0.9, top), c.clone().addScaledVector(run, s * 2.2), c));
+    path.add(
+      bend(
+        V(mid, top),
+        V(mid - (mid - s * 6) * 0.9, top),
+        c.clone().addScaledVector(run, s * 2.2),
+        c,
+      ),
+    );
     path.add(bend(c, c.clone().addScaledVector(run, -s * 1.5), V(side, s * 3.6), shoulder));
     path.add(new THREE.LineCurve(shoulder, hip));
-    path.add(bend(hip, V(side, H * 0.86), V(board.left - Math.max(key * 1.5, board.left * 0.42), low - H * 0.004), toe));
-    path.add(bend(toe, V(board.left + key * 2, low + H * 0.024), V(mid - key * 2, low + H * 0.026), V(mid, low + H * 0.026)));
+    path.add(
+      bend(
+        hip,
+        V(side, H * 0.86),
+        V(board.left - Math.max(key * 1.5, board.left * 0.42), low - H * 0.004),
+        toe,
+      ),
+    );
+    path.add(
+      bend(
+        toe,
+        V(board.left + key * 2, low + H * 0.024),
+        V(mid - key * 2, low + H * 0.026),
+        V(mid, low + H * 0.026),
+      ),
+    );
     return path;
   }
 
   function shell(s) {
     const half = visor(s).getSpacedPoints(AROUND / 2); // top centre .. bottom centre
-    const loop = [...half, ...half.slice(1, -1).reverse().map((p) => new THREE.Vector2(l.width - p.x, p.y))];
-    const n = loop.length, rows = PROFILE.length;
-    const pos = [], look = [], index = [];
+    const loop = [
+      ...half,
+      ...half
+        .slice(1, -1)
+        .reverse()
+        .map((p) => new THREE.Vector2(l.width - p.x, p.y)),
+    ];
+    const n = loop.length,
+      rows = PROFILE.length;
+    const pos = [],
+      look = [],
+      index = [];
     loop.forEach((p, i) => {
-      const a = loop[(i + n - 1) % n], b = loop[(i + 1) % n];
+      const a = loop[(i + n - 1) % n],
+        b = loop[(i + 1) % n];
       const t = b.clone().sub(a).normalize();
       for (const [off, d] of PROFILE) {
         const o = off * s;
@@ -112,8 +180,10 @@ export function createCockpit({ scene, layout }) {
         pos.push(q.x, q.y, q.z);
         look.push(off, 1 - p.y / l.height);
       }
-      const j = ((i + 1) % n) * rows, k = i * rows;
-      for (let r = 0; r < rows - 1; r++) index.push(k + r, k + r + 1, j + r, j + r, k + r + 1, j + r + 1);
+      const j = ((i + 1) % n) * rows,
+        k = i * rows;
+      for (let r = 0; r < rows - 1; r++)
+        index.push(k + r, k + r + 1, j + r, j + r, k + r + 1, j + r + 1);
     });
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -123,10 +193,27 @@ export function createCockpit({ scene, layout }) {
     return g;
   }
 
-  const add = (geo, mat, parent = root) => { const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; parent.add(m); return m; };
+  const add = (geo, mat, parent = root) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.frustumCulled = false;
+    parent.add(m);
+    return m;
+  };
 
   // Radius along the barrel from the muzzle back, one turned piece.
-  const BARREL = [[0.026, 0.0], [0.040, 0.006], [0.046, 0.03], [0.046, 0.15], [0.036, 0.19], [0.036, 0.62], [0.044, 0.72], [0.085, 0.98], [0.120, 1.35], [0.135, 1.9], [0.14, 4.5]];
+  const BARREL = [
+    [0.026, 0.0],
+    [0.04, 0.006],
+    [0.046, 0.03],
+    [0.046, 0.15],
+    [0.036, 0.19],
+    [0.036, 0.62],
+    [0.044, 0.72],
+    [0.085, 0.98],
+    [0.12, 1.35],
+    [0.135, 1.9],
+    [0.14, 4.5],
+  ];
 
   function build() {
     root.traverse((o) => o.geometry?.dispose());
@@ -136,15 +223,23 @@ export function createCockpit({ scene, layout }) {
     // The tip is exactly the muzzle the lasers leave from.
     for (const hand of ['L', 'R']) {
       const tip = new THREE.Vector3().copy(muzzle(l, hand));
-      const out = hand === 'L' ? -1 : 1, k = 5 * TAN;
+      const out = hand === 'L' ? -1 : 1,
+        k = 5 * TAN;
       const tail = new THREE.Vector3(tip.x + out * k * 0.22, tip.y - k * 0.26, tip.z + 1.2);
       const g = new THREE.Group();
       g.position.copy(tip);
       g.lookAt(tail); // local +z runs back along the barrel
-      const turned = new THREE.LatheGeometry(BARREL.map(([r, z]) => new THREE.Vector2(r * 1.4, z)), 28);
+      const turned = new THREE.LatheGeometry(
+        BARREL.map(([r, z]) => new THREE.Vector2(r * 1.4, z)),
+        28,
+      );
       turned.rotateX(Math.PI / 2);
       add(turned, gunMat, g);
-      add(new THREE.CircleGeometry(0.037, 20).rotateY(Math.PI).translate(0, 0, 0.002), bores[hand], g);
+      add(
+        new THREE.CircleGeometry(0.037, 20).rotateY(Math.PI).translate(0, 0, 0.002),
+        bores[hand],
+        g,
+      );
       g.userData = { tip, back: tail.clone().sub(tip).normalize() };
       guns[hand] = g;
       root.add(g);
@@ -153,18 +248,26 @@ export function createCockpit({ scene, layout }) {
   }
 
   const cockpit = {
-    resize(next) { l = next; build(); },
-    recoil(hand) { kick[hand] = 1; },
-    update(dt, t, s) {
+    resize(next) {
+      l = next;
+      build();
+    },
+    recoil(hand) {
+      kick[hand] = 1;
+    },
+    update(dt, _t, s) {
       u.uPass.value += dt * (0.8 + 3 * s.speed + 1.2 * s.heat);
       u.uHeat.value += (s.heat - u.uHeat.value) * Math.min(1, dt * 3);
-      u.uDawn.value += ((s.phase === 'done' ? 1 - 0.75 * s.ascent.space : 0) - u.uDawn.value) * Math.min(1, dt * 1.6);
+      u.uDawn.value +=
+        ((s.phase === 'done' ? 1 - 0.75 * s.ascent.space : 0) - u.uDawn.value) *
+        Math.min(1, dt * 1.6);
       for (const h of ['L', 'R']) {
         kick[h] *= Math.exp(-dt / 0.032);
         if (kick[h] < 0.004) kick[h] = 0;
-        const g = guns[h], k = kick[h];
+        const g = guns[h],
+          k = kick[h];
         g.position.copy(g.userData.tip).addScaledVector(g.userData.back, k * 0.07);
-        u['uFlash' + h].value = k;
+        u[`uFlash${h}`].value = k;
         bores[h].color.setRGB(0.05 + 1.5 * k, 0.055 + 1.5 * k, 0.065 + 1.5 * k);
       }
     },
