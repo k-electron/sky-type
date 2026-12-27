@@ -334,6 +334,9 @@ function resize() {
   );
   renderer.setPixelRatio(scale);
   renderer.setSize(layout.width, layout.height, false);
+  // three rounds the viewport but floors the canvas: ask for exactly the canvas, or it is resampled
+  const { width, height } = renderer.domElement;
+  renderer.setViewport(0, 0, width / scale, height / scale);
   composer.setPixelRatio(scale);
   composer.setSize(layout.width, layout.height);
   for (const part of [environment, cockpit, fleet, weapons, keyboard, overlay]) part.resize(layout);
