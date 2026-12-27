@@ -1,0 +1,22 @@
+# Reports every known vulnerability in the lockfile to the Security tab.
+name: OSV-Scanner full scan
+
+# Never on pushes to main: Render waits for every check there, so a new advisory would block deploys.
+on:
+  schedule:
+    - cron: "23 9 * * 1" # Mondays, 09:23 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  osv:
+    name: OSV full scan
+    permissions:
+      actions: read
+      contents: read
+      security-events: write # to upload the results
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@b063649de1d90608953d3544d68935524358a428 # v2.8.1
+    with:
+      scan-args: --lockfile=pnpm-lock.yaml
+      fail-on-vuln: false

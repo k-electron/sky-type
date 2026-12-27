@@ -1,0 +1,26 @@
+version: 2
+updates:
+  - package-ecosystem: npm # pnpm lockfiles are covered by npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3 # the same wait as minimumReleaseAge in pnpm-workspace.yaml
+    groups:
+      # First so that nothing else takes it: a 0.x minor of three can break things.
+      three:
+        patterns: [three, "@types/three"]
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
