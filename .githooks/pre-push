@@ -20,7 +20,7 @@ while read -r _ local_sha _ remote_sha; do
 done
 
 if [ -z "$run" ]; then
-  echo 'pre-push: nothing but documentation changed, so the checks are skipped.'
+  echo 'pre-push: no change outside the documentation, so the checks are skipped.'
   exit 0
 fi
 exec pnpm check
