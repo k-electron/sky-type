@@ -13,11 +13,21 @@ import {
 } from '../src/assists.ts';
 import { FINGERS, solveHand } from '../src/hud/hand-rig.js';
 import { createPose, fingerFor, handFor, keyTip, restTip } from '../src/hud/hands.js';
-import { BOARD_W, computeLayout, KEY, KEYS, keyInWorld, RANGE, worldPerPx } from '../src/layout.ts';
-import { buildSequence, LEVEL } from '../src/level.ts';
+import {
+  BOARD_W,
+  computeLayout,
+  KEY,
+  KEYS,
+  type Key,
+  keyInWorld,
+  RANGE,
+  worldPerPx,
+} from '../src/layout.ts';
+import { buildSequence, LEVEL, type Target } from '../src/level.ts';
 import { Run, type RunEvent } from '../src/run.ts';
 import { buildHulls } from '../src/world/fx-hulls.js';
 
+const keyOf = (code: string) => KEY[code] as Key;
 const seqOf = (s: string) => buildSequence([s]);
 const begin = (s: string, log: unknown[][] = []) => {
   const run = new Run(seqOf(s), (...[type, e]: RunEvent) => log.push([type, e]));
@@ -41,7 +51,10 @@ test('every row of the ANSI block is exactly 15u with no overlaps', () => {
   }
   assert.equal(KEYS.length, 61);
   assert.ok(KEYS.every((k) => k.finger && k.color));
-  assert.deepEqual([KEY.KeyQ.x, KEY.KeyA.x, KEY.KeyZ.x, KEY.Space.x], [1.5, 1.75, 2.25, 3.75]);
+  assert.deepEqual(
+    [keyOf('KeyQ').x, keyOf('KeyA').x, keyOf('KeyZ').x, keyOf('Space').x],
+    [1.5, 1.75, 2.25, 3.75],
+  );
 });
 
 test('keyboard sits wholly below the vanishing point and on screen', () => {
@@ -232,7 +245,7 @@ test('slow keys: jitter is not coaching, a real struggle is', () => {
       return s / 2147483647;
     };
     while (run.phase !== 'done') {
-      const code = run.expected.code;
+      const code = (run.expected as Target).code;
       for (let t = 0; t < delay(code) * (0.75 + 0.5 * rnd()); t += 1 / 120) run.update(1 / 120);
       run.press(code);
       if (!run.expected) for (let i = 0; i < 60; i++) run.update(1 / 60);
@@ -250,7 +263,7 @@ test('slow keys: jitter is not coaching, a real struggle is', () => {
 test('hands: home row at rest, and the right fingertip is on the key when its ship arrives', () => {
   const seq = buildSequence(LEVEL.lines);
   const on = (tip: number[], code: string) => {
-    const k = KEY[code];
+    const k = keyOf(code);
     return (
       tip[0] > k.x + 0.2 && tip[0] < k.x + k.w - 0.2 && tip[1] > k.y + 0.2 && tip[1] < k.y + 0.8
     );
@@ -267,7 +280,7 @@ test('hands: home row at rest, and the right fingertip is on the key when its sh
     });
   seq.forEach((s, i) => {
     const who = fingerFor(seq, i),
-      key = KEY[s.code];
+      key = keyOf(s.code);
     assert.equal(who.finger, key.finger);
     if (key.hand !== 'B') assert.equal(who.hand, key.hand);
     for (let t = 0; t <= 4; t++) pose.update(1 / 60, { id: i, code: s.code, ...who }, t / 4); // a fast typist's 80 ms
@@ -334,7 +347,8 @@ test('hands: a ship that has already crept closer does not make the finger jump'
   assert.deepEqual(f.tip, from);
   pose.update(1 / 60, job, 1);
   assert.ok(
-    Math.abs(f.tip[0] - (KEY.KeyY.x + 0.5)) < 0.2 && Math.abs(f.tip[1] - (KEY.KeyY.y + 0.5)) < 0.2,
+    Math.abs(f.tip[0] - (keyOf('KeyY').x + 0.5)) < 0.2 &&
+      Math.abs(f.tip[1] - (keyOf('KeyY').y + 0.5)) < 0.2,
   );
 });
 
@@ -351,7 +365,7 @@ const gap = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 test('hand rig: every reach ends on its key with the joints in order and none folded over', () => {
   for (const s of new Set(buildSequence(LEVEL.lines).map((x) => x.code))) {
-    const key = KEY[s],
+    const key = keyOf(s),
       hand = key.hand === 'B' ? 'L' : key.hand;
     if (key.finger === 'thumb') continue;
     const tip = keyTip(hand, key.finger, s),
@@ -374,7 +388,7 @@ test('hand rig: joints glide, never pop, as a fingertip crosses the board; the h
   const start = restTip('L', 'index'),
     i = FINGERS.indexOf('index');
   for (const code of ['KeyT', 'KeyB', 'KeyR', 'KeyV', 'KeyG']) {
-    const end = [KEY[code].x + 0.57, KEY[code].y + 0.66],
+    const end = [keyOf(code).x + 0.57, keyOf(code).y + 0.66],
       steps = 200,
       stride = gap(start, end) / steps;
     let last: number[][] | null = null;

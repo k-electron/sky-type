@@ -103,15 +103,15 @@ export function createAssists(
 ): Assists {
   const cues = ASSISTS.map((name): Cue => {
     const cue = plan[name];
-    if (!cue) return { name, from: Infinity } as KeptCue; // reset() gives every cue its t
+    if (!cue) return { name, from: Infinity } satisfies Omit<KeptCue, 't'> as KeptCue; // reset() sets t
     const { at, flicker = 1.2 } = cue;
     if (!(at >= 0 && at <= 1)) throw new Error(`assists.${name}.at must be from 0 to 1, not ${at}`);
     if (!(flicker >= 0))
       throw new Error(`assists.${name}.flicker must be a number of seconds, not ${flicker}`);
-    return { name, from: cueIndex(seq, at), flicker } as PlannedCue;
+    return { name, from: cueIndex(seq, at), flicker } satisfies Omit<PlannedCue, 't'> as PlannedCue;
   });
   const grey = plan.colour?.grey ?? 0xaeb8c2;
-  const self = {
+  const self: Assists = {
     cues,
     /** Everything back as the level starts. A cue at 0 is off from the first frame. */
     reset() {
@@ -143,7 +143,7 @@ export function createAssists(
     },
     /** A finger colour as it is drawn right now, on its way to grey. */
     paint: (hex) => (self.colour === 1 ? hex : lerpHex(grey, hex, self.colour)),
-  } as Assists; // reset() sets the three levels
+  } satisfies Omit<Assists, AssistName> as Assists; // reset() sets the three levels
   self.reset();
   return self;
 }

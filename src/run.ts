@@ -1,4 +1,4 @@
-import { KEY, type Key } from './layout.ts';
+import { KEY } from './layout.ts';
 import type { Target } from './level.ts';
 
 // The rules, with no rendering and no clock of their own. `front` is a position in the
@@ -72,7 +72,7 @@ export class Run {
     this.duds = 0;
     this.rhythm = 0.42; // smoothed seconds between correct presses
     this.lastPress = null;
-    this.perKey = {}; // code -> { hits, time, duds }
+    this.perKey = {}; // by key code
     this.dudAt = new Set(); // indices that needed more than one try
     this.kills = []; // time of each kill, used for pace
   }
@@ -90,7 +90,7 @@ export class Run {
   ahead(i: number) {
     return i - this.front - (i > this.head ? this.creep : 0);
   }
-  get expected() {
+  get expected(): Target | null {
     return this.seq[this.head + this.pending] ?? null;
   }
   get progress() {
@@ -116,7 +116,7 @@ export class Run {
 
   /** code: any KeyboardEvent.code, on the board or not. */
   press(code: string): Press {
-    const key: Key | undefined = KEY[code];
+    const key = KEY[code];
     if (!key?.fires) return 'ignored';
     if (this.phase === 'intro') {
       // The first right key starts play, however far off its ship is. Until then nothing counts against you.

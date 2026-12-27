@@ -4,7 +4,7 @@
     "noEmit": true,
     "target": "es2022",
     "lib": ["es2023", "dom"],
-    "types": ["node"],
+    "types": [], // no Node globals in browser code; test/tsconfig.json adds them
     "module": "esnext",
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
@@ -16,5 +16,5 @@
     "allowJs": true,
     "checkJs": false
   },
-  "include": ["src/**/*.ts", "test/**/*.ts"]
+  "include": ["src/**/*.ts"]
 }

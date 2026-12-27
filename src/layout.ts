@@ -146,7 +146,7 @@ export const KEYS = ROWS.flatMap((row, r) => {
       w,
       h: 1,
       ...fingerOf[code],
-    } as Key; // the rest is filled in below
+    } satisfies Omit<Key, 'types' | 'fires' | 'color'> as Key; // those three are set below
     // Keys that can be typed into the level. The rest are inert, not mistakes.
     key.types = w === 1 || code === 'Backslash' || code === 'Space';
     // Enter and Tab are easy to hit by mistake, so they fire (and miss) too. Backspace and
@@ -157,7 +157,9 @@ export const KEYS = ROWS.flatMap((row, r) => {
     return key;
   });
 });
-export const KEY: Record<string, Key> = Object.fromEntries(KEYS.map((k) => [k.code, k]));
+export const KEY: Record<string, Key | undefined> = Object.fromEntries(
+  KEYS.map((k) => [k.code, k]),
+);
 
 /** Where the vanishing point sits, as a fraction of the screen height from the top. */
 export const VANISH_Y = 0.25;
@@ -177,7 +179,7 @@ export function computeLayout(width: number, height: number): Layout {
       top: top + k.y * u + g,
       w: k.w * u - 2 * g,
       h: k.h * u - 2 * g,
-    } as Rect; // the centre follows
+    } satisfies Omit<Rect, 'cx' | 'cy'> as Rect; // the centre follows
     r.cx = r.left + r.w / 2;
     r.cy = r.top + r.h / 2;
     rects[k.code] = r;
