@@ -24,11 +24,13 @@ export default defineConfig({
     { name: 'journeys', testMatch: 'journeys.spec.js', use: { baseURL: local(JOURNEYS) } },
   ],
   // Every server here starts whichever project runs, so none of them may depend on another's build.
+  // A run of the smoke test alone says so with SMOKE_ONLY, and is spared the journeys' build.
   webServer: [
     server(SMOKE, preview(SMOKE)),
-    server(
-      JOURNEYS,
-      `pnpm exec vite build --mode journeys --outDir dist-journeys && ${preview(JOURNEYS)} --outDir dist-journeys`,
-    ),
-  ],
+    !process.env.SMOKE_ONLY &&
+      server(
+        JOURNEYS,
+        `pnpm exec vite build --mode journeys --outDir dist-journeys && ${preview(JOURNEYS)} --outDir dist-journeys`,
+      ),
+  ].filter(Boolean),
 });

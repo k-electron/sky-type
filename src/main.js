@@ -139,6 +139,9 @@ function onEvent(type, e) {
   }
 }
 
+/** The results stay a moment before Enter can leave them. */
+const canFlyAgain = () => resultsUp && resultsFor > LINGER;
+
 function newRun() {
   run = new Run(seq, onEvent);
   if (assists.keyboard < 1) boot = 0; // power comes back the way it first came on
@@ -252,7 +255,7 @@ addEventListener('keydown', (e) => {
   if (run.phase === 'done') {
     if (e.code === 'Enter') {
       if (resultsUp) {
-        if (resultsFor > LINGER) launch();
+        if (canFlyAgain()) launch();
       } else if (ascent.t > SKIP_AFTER) showResults();
     }
     return;
@@ -466,13 +469,15 @@ if (import.meta.env.DEV || import.meta.env.MODE === 'journeys') {
       streak: run.streak,
       paused,
       results: resultsUp,
-      canFlyAgain: resultsUp && resultsFor > LINGER,
+      canFlyAgain: canFlyAgain(),
       expected: run.expected?.code ?? null,
+      time: run.time,
+      flight: ascent.t, // seconds into the flight that follows the last shot
       text: seq.map((s) => s.char).join(''),
       assists: { keyboard: assists.keyboard, hands: assists.hands, colour: assists.colour },
       // each ship's finger colour, and the colour it is drawn in
       ships: convoy().map(({ color, shown }) => ({ color, shown })),
-      layout: { width: layout.width, u: layout.u },
+      layout: { width: layout.width, u: layout.u, board: layout.board },
       docked: run.inRange ? docked() : null,
     });
 }
