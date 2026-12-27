@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import type { Ascent } from '../ascent.ts';
 import { FINGER_COLORS } from '../layout.ts';
 import { Pool } from './pool.ts';
 
 // The fireworks at the end, hung in the sky ahead so that the ship flies through them. Everything is
 // in view space: a shell stays where it burst while the ship closes on it, by the distance travelled
-// since. The GPU works out every spark from its age, as in weapons.js.
+// since. The GPU works out every spark from its age, as in weapons.ts.
 
 const GLOWS = 24,
   SPARKS = 3000;
@@ -12,9 +13,25 @@ const NEAR = 9; // sparks are gone before they reach the cockpit
 const { pinky, ring, middle, index, thumb } = FINGER_COLORS,
   PALE = 0xffe2b0;
 
-// [seconds after the last shot, x, y, how far ahead, radius, kind, hue, second hue]
-// kinds: ball, hoop (square to our path, to fly through), willow (slow, falling), double (a ball in a ball)
-const SHOW = [
+type Shell = [
+  time: number, // seconds after the last shot
+  x: number,
+  y: number,
+  ahead: number, // how far ahead
+  radius: number,
+  // hoop: square to our path, to fly through. willow: slow, falling. double: a ball in a ball.
+  ...burst:
+    | [kind: 'ball' | 'hoop' | 'willow', hue: number]
+    | [kind: 'double', hue: number, inner: number],
+];
+
+/** A shell going off: where to hear it from, and how big it is. */
+export interface Burst {
+  pan: number;
+  size: number;
+}
+
+const SHOW: Shell[] = [
   [0.75, -46, 34, 330, 50, 'ball', index],
   [1.0, 58, 52, 340, 54, 'ball', pinky],
   [1.3, -14, 60, 330, 58, 'double', middle, thumb],
@@ -91,15 +108,21 @@ void main() {
   gl_FragColor = vec4((mix(vHue.rgb, vec3(1.), .5) * flash + vHue.rgb * smoke) * vHue.a, 1.);
 }`;
 
-/** onBurst({ pan, size }): a shell has gone off. */
-export function createFireworks({ scene, onBurst = () => {} }) {
+/** onBurst: a shell has gone off. */
+export function createFireworks({
+  scene,
+  onBurst = () => {},
+}: {
+  scene: THREE.Object3D;
+  onBurst?: (burst: Burst) => void;
+}) {
   const u = {
     uNow: { value: 0 },
     uTravel: { value: 0 },
     uPitch: { value: 0 },
     uRate: { value: 0 },
   };
-  const mat = (vertexShader, fragmentShader) =>
+  const mat = (vertexShader: string, fragmentShader: string) =>
     new THREE.ShaderMaterial({
       vertexShader,
       fragmentShader,
@@ -132,7 +155,20 @@ export function createFireworks({ scene, onBurst = () => {} }) {
     travel = 0,
     pitch = 0;
 
-  function spark(x, y, z, ox, oy, oz, hue, bright, life, wide, drag, fall) {
+  function spark(
+    x: number,
+    y: number,
+    z: number,
+    ox: number,
+    oy: number,
+    oz: number,
+    hue: number,
+    bright: number,
+    life: number,
+    wide: number,
+    drag: number,
+    fall: number,
+  ) {
     const i = sparks.take(now + life),
       a = sparks.a;
     c.setHex(hue);
@@ -143,7 +179,7 @@ export function createFireworks({ scene, onBurst = () => {} }) {
     a.aSky.setXYZW(i, travel, pitch, fall, Math.random());
   }
 
-  function shell([, x, y, ahead, size, kind, hue, second], calm) {
+  function shell([, x, y, ahead, size, kind, hue, second]: Shell, calm?: boolean) {
     const z = -ahead,
       few = calm ? 0.45 : 1;
     if (calm) {
@@ -157,7 +193,14 @@ export function createFireworks({ scene, onBurst = () => {} }) {
     glows.a.aHue.setXYZW(i, c.r, c.g, c.b, 1);
     glows.a.aLife.setXYZW(i, now, 1.5, size * 1.7, 0);
     glows.a.aSky.setXYZW(i, travel, pitch, 0, 0);
-    const ball = (count, r, color, life, drag, fall) => {
+    const ball = (
+      count: number,
+      r: number,
+      color: number,
+      life: number,
+      drag: number,
+      fall: number,
+    ) => {
       for (let k = 0; k < count * few; k++) {
         // evenly over a sphere, a little ragged
         const h = 1 - (2 * (k + 0.5)) / (count * few),
@@ -203,13 +246,13 @@ export function createFireworks({ scene, onBurst = () => {} }) {
     } else if (kind === 'willow') ball(150, size, hue, 2.7, 1.5, 5);
     else {
       ball(kind === 'double' ? 130 : 160, size, hue, 2.2, 2.4, 2.2);
-      if (kind === 'double') ball(60, size * 0.5, second, 1.9, 2.4, 2.2);
+      if (kind === 'double') ball(60, size * 0.5, second as number, 1.9, 2.4, 2.2);
     }
     onBurst({ pan: Math.max(-1, Math.min(1, x / 60)), size: size / 60 });
   }
 
   /** The climb of a shell from the city, for the first few, while there is still a city to see. */
-  const rocket = ([, x, y, ahead]) => {
+  const rocket = ([, x, y, ahead]: Shell) => {
     const rise = 120,
       up = 0.5;
     spark(x, y - rise, -ahead + 115, 0, rise / (1 - Math.exp(-1.1)), 0, PALE, 0.9, up, 0.5, 2.2, 0);
@@ -226,7 +269,7 @@ export function createFireworks({ scene, onBurst = () => {} }) {
       now += 100;
       sparks.until = glows.until = 0;
     },
-    update(dt, ascent, calm) {
+    update(dt: number, ascent: Ascent, calm?: boolean) {
       now += dt;
       u.uRate.value = dt > 0 ? (ascent.travel - travel) / dt : u.uRate.value;
       travel = u.uTravel.value = ascent.travel;

@@ -3,7 +3,6 @@
 
 export const RESULTS_AT = 6.2; // seconds after the last shot
 export const SKIP_AFTER = 2; // Enter goes straight to the results from here on, never by accident before
-export const LINGER = 0.7; // the results stay at least this long, so an Enter meant for the flight cannot throw them away
 
 /** Where the flight stands at one moment. */
 export interface Flight {

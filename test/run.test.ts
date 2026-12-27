@@ -11,11 +11,13 @@ import {
   FLICKER,
   flickerAt,
 } from '../src/assists.ts';
-import { FINGERS, solveHand } from '../src/hud/hand-rig.js';
-import { createPose, fingerFor, handFor, keyTip, restTip } from '../src/hud/hands.js';
+import { FINGERS, type Joints, type Point, solveHand } from '../src/hud/hand-rig.ts';
+import { createPose, fingerFor, handFor, type Job, keyTip, restTip } from '../src/hud/hands.ts';
 import {
   BOARD_W,
   computeLayout,
+  type FingerName,
+  type Hand,
   KEY,
   KEYS,
   type Key,
@@ -25,7 +27,7 @@ import {
 } from '../src/layout.ts';
 import { buildSequence, LEVEL, type Target } from '../src/level.ts';
 import { Run, type RunEvent } from '../src/run.ts';
-import { buildHulls } from '../src/world/fx-hulls.js';
+import { buildHulls } from '../src/world/fx-hulls.ts';
 
 const keyOf = (code: string) => KEY[code] as Key;
 const seqOf = (s: string) => buildSequence([s]);
@@ -272,7 +274,7 @@ test('hands: home row at rest, and the right fingertip is on the key when its sh
     L: ['KeyA', 'KeyS', 'KeyD', 'KeyF', 'Space'],
     R: ['Semicolon', 'KeyL', 'KeyK', 'KeyJ', 'Space'],
   };
-  const names = ['pinky', 'ring', 'middle', 'index', 'thumb'];
+  const names: FingerName[] = ['pinky', 'ring', 'middle', 'index', 'thumb'];
   const pose = createPose();
   for (const hand of ['L', 'R'] as const)
     names.forEach((f, i) => {
@@ -342,7 +344,7 @@ test('hands: a ship that has already crept closer does not make the finger jump'
       (x) => x.hand === 'R' && x.finger === 'index',
     ) as (typeof pose.all)[number],
     from = [...f.tip];
-  const job = { id: 1, code: 'KeyY', hand: 'R', finger: 'index' };
+  const job: Job = { id: 1, code: 'KeyY', hand: 'R', finger: 'index' };
   pose.update(1 / 60, job, 0.24);
   assert.deepEqual(f.tip, from);
   pose.update(1 / 60, job, 1);
@@ -352,8 +354,8 @@ test('hands: a ship that has already crept closer does not make the finger jump'
   );
 });
 
-const rests = (hand: string) => FINGERS.map((f) => restTip(hand, f));
-const reach = (hand: string, finger: string, tip: number[]) => {
+const rests = (hand: Hand) => FINGERS.map((f) => restTip(hand, f));
+const reach = (hand: Hand, finger: FingerName, tip: Point) => {
   const r = rests(hand);
   return solveHand(
     hand,
@@ -391,24 +393,24 @@ test('hand rig: joints glide, never pop, as a fingertip crosses the board; the h
     const end = [keyOf(code).x + 0.57, keyOf(code).y + 0.66],
       steps = 200,
       stride = gap(start, end) / steps;
-    let last: number[][] | null = null;
+    let last: Joints | null = null;
     for (let n = 0; n <= steps; n++) {
       const { joints } = reach(
         'L',
         'index',
-        start.map((v, k) => v + (end[k] - v) * (n / steps)),
+        start.map((v, k) => v + (end[k] - v) * (n / steps)) as Point,
       ).fingers[i];
       if (last)
         joints.forEach((p, j) => {
           assert.ok(
-            gap(p, (last as number[][])[j]) < stride * 4 + 1e-6,
-            `${code} joint ${j} step ${n}: ${gap(p, (last as number[][])[j]) / stride}`,
+            gap(p, (last as Joints)[j]) < stride * 4 + 1e-6,
+            `${code} joint ${j} step ${n}: ${gap(p, (last as Joints)[j]) / stride}`,
           );
         });
       last = joints;
     }
   }
-  const [l, r] = ['L', 'R'].map((h) => solveHand(h, rests(h), rests(h)));
+  const [l, r] = (['L', 'R'] as const).map((h) => solveHand(h, rests(h), rests(h)));
   for (const f of l.fingers.slice(4))
     f.joints.forEach(([x, y], j) => {
       assert.ok(gap([13.5 - x, y], r.fingers[4].joints[j]) < 1e-6);

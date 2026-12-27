@@ -1,6 +1,30 @@
 import * as THREE from 'three';
-import { KEYS } from '../layout.ts';
-import { createHands } from './hands.js';
+import { KEYS, type Layout } from '../layout.ts';
+import type { ShaderOf, Value } from '../world/types.ts';
+import { createHands, type HandsFrame } from './hands.ts';
+
+type KeyUniforms = {
+  uAtlas: Value<THREE.CanvasTexture | null>;
+  uTime: Value;
+  uBoot: Value;
+  uDim: Value;
+  uPower: Value;
+  uMid: Value;
+};
+
+/** How keys are marked on the results: by key code, a colour and its strength from 0 to 1. */
+export type Heat = Record<string, [color: number, strength: number] | undefined>;
+
+/** What the keyboard is asked to show: see `update`. */
+export interface KeyboardFrame {
+  targetCode?: string | null;
+  nearCode?: string | null;
+  nearness?: number;
+  boot?: number;
+  dim?: number;
+  power?: number;
+  hands?: HandsFrame;
+}
 
 // The holographic keyboard. Drawn in its own canvas above the world at full pixel
 // density, so bloom never touches the legends. 1 unit = 1 CSS px, y down.
@@ -76,7 +100,7 @@ void main() {
   gl_FragColor = vec4(col, clamp(a, 0., 1.)) * boot * uDim * vPower;
 }`;
 
-export async function createKeyboardHud({ canvas }) {
+export async function createKeyboardHud({ canvas }: { canvas: HTMLCanvasElement }) {
   const font = '"Saira"';
   const symbols = '"Geist Mono"'; // clearer brackets and asterisk at this size
   await Promise.all([
@@ -102,7 +126,7 @@ export async function createKeyboardHud({ canvas }) {
   geo.index = quad.index;
   geo.setAttribute('position', quad.attributes.position);
   geo.instanceCount = n;
-  const attr = (name, size) => {
+  const attr = (name: string, size: number) => {
     const a = new THREE.InstancedBufferAttribute(new Float32Array(n * size), size);
     geo.setAttribute(name, a);
     return a;
@@ -119,7 +143,7 @@ export async function createKeyboardHud({ canvas }) {
   });
 
   const atlasCanvas = document.createElement('canvas');
-  let atlas = null;
+  let atlas: THREE.CanvasTexture | null = null;
   const mat = new THREE.ShaderMaterial({
     vertexShader: vert,
     fragmentShader: frag,
@@ -136,8 +160,8 @@ export async function createKeyboardHud({ canvas }) {
       uDim: { value: 1 },
       uPower: { value: 1 },
       uMid: { value: 1 },
-    },
-  });
+    } satisfies KeyUniforms,
+  }) as ShaderOf<KeyUniforms>;
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
   scene.add(mesh);
@@ -145,20 +169,30 @@ export async function createKeyboardHud({ canvas }) {
   scene.add(hands.group);
 
   const live = KEYS.map(() => ({ press: 0, target: 0, near: 0, err: 0 }));
-  const index = Object.fromEntries(KEYS.map((k, i) => [k.code, i]));
+  const index: Record<string, number | undefined> = Object.fromEntries(
+    KEYS.map((k, i): [string, number] => [k.code, i]),
+  );
 
-  function drawAtlas(layout, dpr) {
+  function drawAtlas(layout: Layout, dpr: number) {
     const { left, top, w, h } = layout.board;
     atlasCanvas.width = Math.ceil(w * dpr);
     atlasCanvas.height = Math.ceil(h * dpr);
-    const g = atlasCanvas.getContext('2d');
+    const g = atlasCanvas.getContext('2d') as CanvasRenderingContext2D;
     g.setTransform(dpr, 0, 0, dpr, -left * dpr, -top * dpr);
     g.fillStyle = '#000';
     g.fillRect(left, top, w, h);
     g.globalCompositeOperation = 'lighter';
     g.textBaseline = 'middle';
     const u = layout.u;
-    const glyph = (text, x, y, size, align, weight = 500, face = font) => {
+    const glyph = (
+      text: string,
+      x: number,
+      y: number,
+      size: number,
+      align: CanvasTextAlign,
+      weight = 500,
+      face = font,
+    ) => {
       g.font = `${weight} ${size}px ${face}`;
       g.textAlign = align;
       g.lineJoin = 'round';
@@ -214,7 +248,7 @@ export async function createKeyboardHud({ canvas }) {
   const hud = {
     renderer,
     hands,
-    resize(layout) {
+    resize(layout: Layout) {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       renderer.setPixelRatio(dpr);
       renderer.setSize(layout.width, layout.height, false);
@@ -230,16 +264,17 @@ export async function createKeyboardHud({ canvas }) {
       drawAtlas(layout, dpr);
       hands.resize(layout);
     },
-    press(code) {
-      const l = live[index[code]];
+    press(code: string) {
+      // a code off the board has no index, and so no key
+      const l = live[index[code] as number] as (typeof live)[number] | undefined;
       if (l) l.press = 1;
     },
-    wrong(code) {
-      const l = live[index[code]];
+    wrong(code: string) {
+      const l = live[index[code] as number] as (typeof live)[number] | undefined;
       if (l) l.err = 1;
     },
     /** map of code -> [cssColorHex, strength 0..1], or null to clear */
-    setHeat(map) {
+    setHeat(map: Heat | null) {
       KEYS.forEach((k, i) => {
         const h = map?.[k.code];
         if (h) {
@@ -251,8 +286,8 @@ export async function createKeyboardHud({ canvas }) {
     },
     /** power: 1 lit, 0 gone. targetCode: key whose ship is in range. nearCode: key of the ship on its way in. */
     update(
-      dt,
-      t,
+      dt: number,
+      t: number,
       {
         targetCode = null,
         nearCode = null,
@@ -261,7 +296,7 @@ export async function createKeyboardHud({ canvas }) {
         dim = 1,
         power = 1,
         hands: pose = {},
-      },
+      }: KeyboardFrame,
     ) {
       live.forEach((l, i) => {
         const code = KEYS[i].code;
