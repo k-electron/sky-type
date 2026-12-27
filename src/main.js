@@ -139,6 +139,9 @@ function onEvent(type, e) {
   }
 }
 
+/** The results stay a moment before Enter can leave them. */
+const canFlyAgain = () => resultsUp && resultsFor > LINGER;
+
 function newRun() {
   run = new Run(seq, onEvent);
   if (assists.keyboard < 1) boot = 0; // power comes back the way it first came on
@@ -252,7 +255,7 @@ addEventListener('keydown', (e) => {
   if (run.phase === 'done') {
     if (e.code === 'Enter') {
       if (resultsUp) {
-        if (resultsFor > LINGER) launch();
+        if (canFlyAgain()) launch();
       } else if (ascent.t > SKIP_AFTER) showResults();
     }
     return;
@@ -443,7 +446,20 @@ function governResolution(raw) {
 }
 renderer.setAnimationLoop(frame);
 
-if (import.meta.env.DEV) {
+// The state of the game, for the browser journeys and tools. On in the dev server and in the
+// journeys' `--mode journeys` build, and in no other.
+if (import.meta.env.DEV || import.meta.env.MODE === 'journeys') {
+  // The ship in range and the key it should be filling, each [left, top, right, bottom] in CSS px.
+  const docked = () => {
+    const points = fleet.vertices(run.head).map((v) => v.project(camera));
+    const xs = points.map((p) => ((p.x + 1) / 2) * layout.width);
+    const ys = points.map((p) => ((1 - p.y) / 2) * layout.height);
+    const key = layout.rects[seq[run.head].code];
+    return {
+      ship: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
+      key: [key.left, key.top, key.left + key.w, key.top + key.h],
+    };
+  };
   window.render_game_to_text = () =>
     JSON.stringify({
       phase: run.phase,
@@ -453,8 +469,21 @@ if (import.meta.env.DEV) {
       streak: run.streak,
       paused,
       results: resultsUp,
+      canFlyAgain: canFlyAgain(),
       expected: run.expected?.code ?? null,
+      time: run.time,
+      flight: ascent.t, // seconds into the flight that follows the last shot
+      text: seq.map((s) => s.char).join(''),
+      assists: { keyboard: assists.keyboard, hands: assists.hands, colour: assists.colour },
+      // each ship's finger colour, and the colour it is drawn in
+      ships: convoy().map(({ color, shown }) => ({ color, shown })),
+      layout: { width: layout.width, u: layout.u, board: layout.board },
+      docked: run.inRange ? docked() : null,
     });
+}
+
+// The insides, for the tools run by hand against the dev server.
+if (import.meta.env.DEV) {
   window.__sky = {
     assists,
     ascent,

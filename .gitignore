@@ -160,5 +160,6 @@ vite.config.ts.timestamp-*
 .game-loop/
 
 # Playwright
+dist-journeys/
 test-results/
 playwright-report/

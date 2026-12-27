@@ -1,4 +1,4 @@
-// Renders the real audio module offline in Chrome and measures it. node test/audio-render.mjs
+// Renders the real audio module offline in Chrome and measures it. node test/browser/audio-render.mjs
 import { chromium } from 'playwright';
 
 const browser = await chromium.launch({ channel: 'chrome' });

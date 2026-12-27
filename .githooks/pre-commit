@@ -1,0 +1,3 @@
+#!/bin/sh
+# Biome on the staged files. `pnpm install` sets this up; `git commit --no-verify` skips it once.
+exec pnpm exec biome check --staged --error-on-warnings --no-errors-on-unmatched

@@ -1,0 +1,26 @@
+#!/bin/sh
+# Every check before a push, unless the push changes only documentation.
+# `pnpm install` sets this up; `git push --no-verify` skips it once.
+remote=$1
+run=
+
+# One line comes in for each ref pushed. All zeros stands for a ref that does not exist.
+while read -r _ local_sha _ remote_sha; do
+  case $local_sha in *[!0]*) ;; *) continue ;; esac # deleting a branch
+  case $remote_sha in
+    *[!0]*) base=$remote_sha ;;
+    *) base=$(git merge-base "refs/remotes/$remote/main" "$local_sha" 2>/dev/null) ;; # a new branch
+  esac
+  # Whatever cannot be compared gets the checks.
+  if [ -z "$base" ] || ! files=$(git diff --name-only --no-renames "$base" "$local_sha"); then
+    run=yes
+  elif printf '%s\n' "$files" | grep -qvE '\.md$|^docs/|^licenses/|^$'; then
+    run=yes
+  fi
+done
+
+if [ -z "$run" ]; then
+  echo 'pre-push: no change outside the documentation, so the checks are skipped.'
+  exit 0
+fi
+exec pnpm check

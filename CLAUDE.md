@@ -18,3 +18,4 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 - Run `game-loop` and `prototype-fast` only on a `prototype/<name>` branch, never on `main`. Build tracked tickets with `/implement`.
 - Before closing a ticket that changes gameplay, run `web-game-playtest` on the running build.
 - Keep the test suite small: read `docs/adr/0001-small-suite-run-on-a-real-gpu.md` before adding a test.
+- Dependabot's `three` branches never pass through the git hooks: run `pnpm check` on one before merging it.
