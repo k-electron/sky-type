@@ -9,6 +9,11 @@ const WRECKS = 10;
 
 type Value<T = number> = THREE.IUniform<T>;
 
+/** A material's uniforms before it is cloned and filled: an object may still be null. */
+type Template<U extends Record<string, THREE.IUniform>> = {
+  [K in keyof U]: Value<U[K]['value'] extends object ? U[K]['value'] | null : U[K]['value']>;
+};
+
 type HullUniforms = {
   uFlare: Value;
   uLegend: Value;
@@ -26,8 +31,9 @@ type HullUniforms = {
 /** The ship coming in, shared by every wreck, for them to clear. */
 type NextUniforms = { uNext: Value<THREE.Vector4>; uNear: Value };
 
-type WreckUniforms = HullUniforms &
+type WreckUniforms = Omit<HullUniforms, 'uTurn'> &
   NextUniforms & {
+    uTurn: Value<THREE.Vector3 | null>; // a living ship's pose: a wreck never makes its own
     uAt: Value<THREE.Vector3>;
     uPush: Value<THREE.Vector3>;
     uAge: Value;
@@ -64,8 +70,8 @@ interface Slot {
   seen: boolean;
   dock: number;
   flare: number;
-  /** The colour its hull was last dyed, or null until it is. */
-  shown: number | null;
+  /** The colour its hull was last dyed: unset until claimed, then null until it is dyed. */
+  shown?: number | null;
 }
 
 interface Wreck {
@@ -73,8 +79,8 @@ interface Wreck {
   u: WreckUniforms;
   /** Seconds since the hit. */
   age: number;
-  /** The finger colour of the ship it was. */
-  color: number;
+  /** The finger colour of the ship it was: unset until a hit, and only a hit wreck is drawn. */
+  color?: number;
 }
 
 /** A hit on the ship filling a key. */
@@ -247,8 +253,8 @@ export function createFleet({ scene }: Stage) {
       uSeed: { value: 0 },
       uSize: { value: null },
       uTurn: { value: null },
-    } satisfies Record<keyof HullUniforms, THREE.IUniform>,
-  });
+    } satisfies Template<HullUniforms>,
+  }) as ShaderOf<Template<HullUniforms>>;
   const laneMat = new THREE.ShaderMaterial({
     vertexShader: laneVert,
     fragmentShader: laneFrag,
@@ -265,16 +271,16 @@ export function createFleet({ scene }: Stage) {
       uPower: { value: 0 },
       uTime: { value: 0 },
       uTrail: { value: 0 },
-    } satisfies Record<keyof LaneUniforms, THREE.IUniform>,
-  });
+    } satisfies Template<LaneUniforms>,
+  }) as ShaderOf<Template<LaneUniforms>>;
 
   // enough rows that depth stays geometric along the ribbon
   const laneGeo = new THREE.PlaneGeometry(1, 1, 1, 24);
   function ribbon(order: number): Ribbon {
-    const mat = laneMat.clone() as ShaderOf<LaneUniforms>;
+    const mat = laneMat.clone();
     mat.uniforms.uHue.value = new THREE.Color();
     mat.uniforms.uAt.value = new THREE.Vector2();
-    const mesh = new THREE.Mesh(laneGeo, mat);
+    const mesh = new THREE.Mesh(laneGeo, mat as ShaderOf<LaneUniforms>);
     mesh.frustumCulled = false;
     mesh.renderOrder = order;
     mesh.visible = false;
@@ -283,11 +289,11 @@ export function createFleet({ scene }: Stage) {
   }
 
   const slots = Array.from({ length: POOL }, (): Slot => {
-    const mat = hullMat.clone() as ShaderOf<HullUniforms>;
+    const mat = hullMat.clone();
     mat.uniforms.uHue.value = new THREE.Color();
     mat.uniforms.uSize.value = new THREE.Vector2(1, 1);
     mat.uniforms.uTurn.value = new THREE.Vector3();
-    const mesh = new THREE.Mesh(hulls.small[0].whole, mat);
+    const mesh = new THREE.Mesh(hulls.small[0].whole, mat as ShaderOf<HullUniforms>);
     mesh.matrixAutoUpdate = false;
     mesh.frustumCulled = false;
     mesh.renderOrder = 12;
@@ -296,12 +302,12 @@ export function createFleet({ scene }: Stage) {
     return {
       i: -1,
       mesh,
-      u: mat.uniforms,
+      u: mat.uniforms as HullUniforms,
       trail: ribbon(11),
       seen: false,
       dock: 0,
       flare: 0,
-    } satisfies Omit<Slot, 'shown'> as Slot; // claim() sets it
+    };
   });
   const lanes = [ribbon(10), ribbon(10)];
 
@@ -321,24 +327,24 @@ export function createFleet({ scene }: Stage) {
     transparent: true,
     side: THREE.DoubleSide,
     uniforms: {
-      ...THREE.UniformsUtils.clone(hullMat.uniforms as HullUniforms),
+      ...THREE.UniformsUtils.clone(hullMat.uniforms),
       uAt: { value: null },
       uPush: { value: null },
       uAge: { value: 0 },
       uLife: { value: 1 },
       uForce: { value: 1 },
       uSpread: { value: 0 },
-    } satisfies Record<Exclude<keyof WreckUniforms, keyof NextUniforms>, THREE.IUniform>,
-  });
+    } satisfies Template<Omit<WreckUniforms, keyof NextUniforms>>,
+  }) as ShaderOf<Template<Omit<WreckUniforms, keyof NextUniforms>>>;
   const wrecks = Array.from({ length: WRECKS }, (): Wreck => {
-    const mat = wreckMat.clone() as ShaderOf<WreckUniforms>;
+    const mat = wreckMat.clone();
     Object.assign(mat.uniforms, next, {
       uHue: { value: new THREE.Color() },
       uSize: { value: new THREE.Vector2(1, 1) },
       uAt: { value: new THREE.Vector3() },
       uPush: { value: new THREE.Vector3() },
-    });
-    const mesh = new THREE.Mesh(hulls.small[0].wreck, mat);
+    } satisfies Pick<WreckUniforms, 'uHue' | 'uSize' | 'uAt' | 'uPush'>);
+    const mesh = new THREE.Mesh(hulls.small[0].wreck, mat as ShaderOf<WreckUniforms>);
     mesh.frustumCulled = false;
     mesh.renderOrder = 11.5; // before the living, which are drawn over it
     mesh.visible = false;
@@ -346,9 +352,9 @@ export function createFleet({ scene }: Stage) {
     root.add(mesh);
     return {
       mesh,
-      u: mat.uniforms,
+      u: mat.uniforms as WreckUniforms,
       age: Infinity,
-    } satisfies Omit<Wreck, 'color'> as Wreck; // the hit sets it
+    };
   });
   let turnOf = 0,
     calmNow = false,
@@ -505,7 +511,7 @@ export function createFleet({ scene }: Stage) {
         k.u.uAge.value = k.age; // the first frame shows it whole and white-hot
         k.u.uTime.value = t;
         // a level can drain the colour while they fall
-        const hue = dye(k.u.uHue.value, s?.paint?.(k.color) ?? k.color),
+        const hue = dye(k.u.uHue.value, s?.paint?.(k.color as number) ?? (k.color as number)),
           top = Math.max(hue.r, hue.g, hue.b);
         hue.multiplyScalar(0.6 + 0.4 * (1 - Math.min(hue.r, hue.g, hue.b) / top)); // grey lights all three channels, so it needs less to look as hot
         k.age += dt;

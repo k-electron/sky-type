@@ -5,7 +5,7 @@ import { Pool } from './pool.ts';
 
 // The fireworks at the end, hung in the sky ahead so that the ship flies through them. Everything is
 // in view space: a shell stays where it burst while the ship closes on it, by the distance travelled
-// since. The GPU works out every spark from its age, as in weapons.js.
+// since. The GPU works out every spark from its age, as in weapons.ts.
 
 const GLOWS = 24,
   SPARKS = 3000;
@@ -20,9 +20,9 @@ type Shell = [
   ahead: number, // how far ahead
   radius: number,
   // hoop: square to our path, to fly through. willow: slow, falling. double: a ball in a ball.
-  kind: 'ball' | 'hoop' | 'willow' | 'double',
-  hue: number,
-  second?: number, // the inner hue of a double
+  ...burst:
+    | [kind: 'ball' | 'hoop' | 'willow', hue: number]
+    | [kind: 'double', hue: number, inner: number],
 ];
 
 /** A shell going off: where to hear it from, and how big it is. */
