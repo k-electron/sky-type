@@ -1,0 +1,7 @@
+# Refuse releases less than 3 days old (in minutes), the same wait Dependabot will use.
+minimumReleaseAge: 4320
+# Fail the install, not just warn, on a Node version outside package.json's engines.
+engineStrict: true
+# fsevents ships a prebuilt binary, so its install script is not needed.
+allowBuilds:
+  fsevents: false

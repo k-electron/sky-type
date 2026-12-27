@@ -3,12 +3,18 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "packageManager": "pnpm@12.30.1",
+  "engines": {
+    "node": "26.x"
+  },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
     "test:browser": "node test/browser/check.mjs && node test/browser/hue.mjs",
-    "test": "node --test test/*.test.js"
+    "test": "vitest run",
+    "lint": "biome check --error-on-warnings",
+    "format": "biome check --write"
   },
   "dependencies": {
     "@fontsource/geist-mono": "^5.3.1",
@@ -16,7 +22,9 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.12",
     "playwright": "^1.66.1",
-    "vite": "^8.4.6"
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
   }
 }
