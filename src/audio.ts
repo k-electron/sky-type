@@ -2,6 +2,84 @@
 // from whatever chord is sounding, so typing plays a line over the music.
 
 import { FLICKER } from './assists.ts';
+import type { Phase } from './run.ts';
+import type { Burst } from './world/fireworks.ts';
+
+type Layer = 'pad' | 'bass' | 'kick' | 'arp' | 'snare' | 'hats';
+
+/** One bar: the bass root and the pad's voicing, as MIDI notes. */
+interface Chord {
+  root: number;
+  pad: number[];
+}
+
+/** One step of a parameter's automation. 'set' is the default. */
+type Point = [value: number, time: number, how?: 'set' | 'lin' | 'exp'];
+
+/** Where every sound ends up, built once on unlock. */
+interface Graph {
+  mute: GainNode;
+  fade: GainNode;
+  music: GainNode;
+  sfx: GainNode;
+  noise: AudioBuffer;
+  hall: GainNode;
+  sfxVerb: GainNode;
+}
+
+/** One playthrough of the score. A layer's own entry is the level it was last sent to. */
+interface Session extends Partial<Record<Layer, number>> {
+  mode: 'song' | 'bed';
+  bus: GainNode;
+  verb: GainNode;
+  duck: GainNode;
+  L: Record<Layer, GainNode>;
+  padTone: BiquadFilterNode;
+  bassTone: BiquadFilterNode;
+  arpIn: GainNode;
+  echo: DelayNode;
+  back: GainNode;
+  /** When it began, and the next sixteenth to schedule. */
+  t0: number;
+  step: number;
+  closed?: number;
+  /** How far the filters have opened, following the heat. */
+  open?: number;
+  /** When each quiet layer was last wanted. */
+  tail?: Partial<Record<Layer, number>>;
+}
+
+/** A shot as the game reports it. The score reads neither the streak nor what was typed. */
+export interface Shot {
+  heat?: number;
+  pan?: number;
+  endsWord?: boolean;
+  last?: boolean;
+  streak?: number;
+  char?: string;
+  index?: number;
+}
+
+export interface GameAudio {
+  muted: boolean;
+  /** Voices still on the graph. For tests. */
+  readonly voices: number;
+  /** The MIDI note of the last shot. */
+  lastNote?: number;
+  unlock(): void;
+  setMuted(m: boolean): void;
+  start(): void;
+  range(): void;
+  hit(shot?: Shot): void;
+  dud(shot?: { pan?: number }): void;
+  fail(power?: { seconds?: number; deep?: boolean }): void;
+  land(): void;
+  pop(burst?: Partial<Burst>): void;
+  finale(): void;
+  pause(): void;
+  resume(): void;
+  update(game?: { heat?: number; rhythm?: number; phase?: Phase }): void;
+}
 
 const MUTE_KEY = 'sky-type:muted';
 const BPM = 104;
@@ -10,15 +88,15 @@ const BAR = STEP * 16;
 const LOOKAHEAD = 0.16;
 const MAX_SHOTS = 10;
 
-const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
-const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
-const smooth = (v, a, b) => {
+const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
+const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const smooth = (v: number, a: number, b: number) => {
   const t = clamp((v - a) / (b - a));
   return t * t * (3 - 2 * t);
 };
 
 // bass root, pad voicing. One bar each.
-const SONG = [
+const SONG: Chord[] = [
   { root: 38, pad: [50, 57, 60, 64, 65] }, // Dm9
   { root: 38, pad: [50, 57, 60, 65, 69] }, // Dm7
   { root: 34, pad: [50, 53, 58, 60, 65] }, // Bbadd9
@@ -29,7 +107,7 @@ const SONG = [
   { root: 33, pad: [48, 52, 57, 60, 67] }, // Am7
 ];
 // After the level: slower, no drums, ends every phrase at home.
-const BED = [
+const BED: Chord[] = [
   { root: 34, pad: [50, 53, 58, 62, 65] }, // Bb
   { root: 36, pad: [48, 55, 60, 62, 64] }, // Cadd9
   { root: 38, pad: [50, 57, 62, 64, 65] }, // Dm add9
@@ -40,7 +118,7 @@ const ARP = [0, 2, 4, 1, 3, 2, 4, 3, 0, 3, 2, 4, 1, 4, 3, 2];
 const WALK = [1, 1, -1, 2, -1, 1, 1, -2, 1, -1, 2, -1, -1];
 
 // A layer's level for a given heat. Bass and pad never leave.
-const LAYERS = {
+const LAYERS: Record<Layer, (heat: number) => number> = {
   pad: () => 1,
   bass: (h) => 0.7 + 0.3 * h,
   kick: (h) => smooth(h, 0.03, 0.18),
@@ -58,10 +136,19 @@ function readMuted() {
 }
 
 /** `context`, `music` and `sfx` exist so a test can render one bus offline. */
-export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLevel = 1 } = {}) {
-  let ctx = null,
-    g = null,
-    session = null;
+export function createAudio({
+  context = null,
+  music: musicLevel = 1,
+  sfx: sfxLevel = 1,
+}: {
+  context?: BaseAudioContext | null;
+  music?: number;
+  sfx?: number;
+} = {}): GameAudio {
+  // `ctx` and `g` are null until unlock. The casts below are in code that only runs after it.
+  let ctx: BaseAudioContext | null = null,
+    g: Graph | null = null,
+    session: Session | null = null;
   let muted = context ? false : readMuted();
   let paused = false,
     suspendTimer = 0;
@@ -71,10 +158,10 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
     walk = 4,
     dir = 1;
   let live = 0; // voices that have started and not yet been disconnected
-  const shots = [];
+  const shots: { amp: GainNode; end: number }[] = [];
 
   // ---- building blocks ----
-  const param = (p, points) => {
+  const param = (p: AudioParam, points: Point[]) => {
     // [value, time, 'set' | 'lin' | 'exp']
     for (const [v, t, how = 'set'] of points) {
       if (how === 'set') p.setValueAtTime(v, t);
@@ -82,38 +169,43 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       else p.exponentialRampToValueAtTime(Math.max(v, 1e-4), t);
     }
   };
-  const gain = (v = 1, to) => {
-    const n = ctx.createGain();
+  const gain = (v = 1, to?: AudioNode) => {
+    const n = (ctx as BaseAudioContext).createGain();
     n.gain.value = v;
     if (to) n.connect(to);
     return n;
   };
-  const filter = (type, freq, q, to) => {
-    const n = ctx.createBiquadFilter();
+  const filter = (type: BiquadFilterType, freq: number, q: number, to?: AudioNode) => {
+    const n = (ctx as BaseAudioContext).createBiquadFilter();
     n.type = type;
     n.frequency.value = freq;
     n.Q.value = q;
     if (to) n.connect(to);
     return n;
   };
-  const osc = (type, freq, to, detune = 0) => {
-    const n = ctx.createOscillator();
+  const osc = (type: OscillatorType, freq: number, to: AudioNode | AudioParam, detune = 0) => {
+    const n = (ctx as BaseAudioContext).createOscillator();
     n.type = type;
     n.frequency.value = freq;
     n.detune.value = detune;
-    n.connect(to);
+    n.connect(to as AudioNode); // or a parameter it modulates: connect takes either
     return n;
   };
-  const noise = (to) => {
-    const n = ctx.createBufferSource();
-    n.buffer = g.noise;
+  const noise = (to: AudioNode) => {
+    const n = (ctx as BaseAudioContext).createBufferSource();
+    n.buffer = (g as Graph).noise;
     n.loop = true;
     n.connect(to);
     return n;
   };
 
   /** Start sources together, and take every node of the voice off the graph once the last one ends. */
-  function play(sources, nodes, t0, t1) {
+  function play(
+    sources: (OscillatorNode | AudioBufferSourceNode)[],
+    nodes: AudioNode[],
+    t0: number,
+    t1: number,
+  ) {
     let left = sources.length;
     live++;
     for (const s of sources) {
@@ -122,19 +214,21 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
         for (const n of [...sources, ...nodes]) n.disconnect();
         live--;
       };
-      if (s.buffer) s.start(t0, Math.random() * 0.8);
+      // only a noise source has a buffer, and starts somewhere inside it
+      if ((s as AudioBufferSourceNode).buffer)
+        (s as AudioBufferSourceNode).start(t0, Math.random() * 0.8);
       else s.start(t0);
       s.stop(t1);
     }
   }
 
-  let ending = [],
-    engines = null; // buses of the last finale
+  let ending: GainNode[] = [],
+    engines: GainNode | null = null; // buses of the last finale
 
   function build() {
-    const out = gain(0.86, ctx.destination);
+    const out = gain(0.86, (ctx as BaseAudioContext).destination);
     const mute = gain(muted ? 0 : 1, out);
-    const limiter = ctx.createDynamicsCompressor();
+    const limiter = (ctx as BaseAudioContext).createDynamicsCompressor();
     param(limiter.threshold, [[-7, 0]]);
     param(limiter.knee, [[4, 0]]);
     param(limiter.ratio, [[20, 0]]);
@@ -145,14 +239,14 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
     const music = gain(0.62 * musicLevel, fade);
     const sfx = gain(0.95 * sfxLevel, fade);
 
-    const sr = ctx.sampleRate;
-    const noiseBuf = ctx.createBuffer(1, sr, sr);
+    const sr = (ctx as BaseAudioContext).sampleRate;
+    const noiseBuf = (ctx as BaseAudioContext).createBuffer(1, sr, sr);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 
     // A dark hall: noise that decays and loses its top as it goes.
     const len = Math.floor(sr * 2.4);
-    const ir = ctx.createBuffer(2, len, sr);
+    const ir = (ctx as BaseAudioContext).createBuffer(2, len, sr);
     for (let c = 0; c < 2; c++) {
       const b = ir.getChannelData(c);
       let lp = 0;
@@ -162,32 +256,39 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
         b[i] = lp * (1 - x) ** 3.2 * Math.min(1, i / (sr * 0.012));
       }
     }
-    const hall = ctx.createConvolver();
+    const hall = (ctx as BaseAudioContext).createConvolver();
     hall.buffer = ir;
-    const verb = (level, to) => {
+    const verb = (level: number, to: AudioNode) => {
       const send = gain(1);
       send.connect(hall);
       hall.connect(gain(level, to));
       return send;
     };
-    g = { mute, fade, music, sfx, noise: noiseBuf, hall: verb(0.5, fade) };
+    g = {
+      mute,
+      fade,
+      music,
+      sfx,
+      noise: noiseBuf,
+      hall: verb(0.5, fade),
+    } satisfies Omit<Graph, 'sfxVerb'> as Graph; // the send needs the hall
     g.sfxVerb = gain(0.16, g.hall); // sent after the bus fader, so soloing a bus also solos its tail
     sfx.connect(g.sfxVerb);
   }
 
   // ---- music ----
   /** Everything one playthrough schedules hangs off one gain, so a restart can drop it whole. */
-  function openSession(mode, at) {
-    const bus = gain(1, g.music);
+  function openSession(mode: Session['mode'], at: number): Session {
+    const bus = gain(1, (g as Graph).music);
     const duck = gain(1, bus);
-    const verb = gain(0.3 * musicLevel, g.hall);
+    const verb = gain(0.3 * musicLevel, (g as Graph).hall);
     bus.connect(verb);
-    const L = {};
-    for (const k of Object.keys(LAYERS))
+    const L = {} as Record<Layer, GainNode>;
+    for (const k of Object.keys(LAYERS) as Layer[])
       L[k] = gain(k === 'pad' || k === 'bass' ? 1 : 0, k === 'kick' || k === 'snare' ? bus : duck);
     const padTone = filter('lowpass', 700, 0.6, L.pad);
     const bassTone = filter('lowpass', 420, 2.5, L.bass);
-    const echo = ctx.createDelay(1);
+    const echo = (ctx as BaseAudioContext).createDelay(1);
     echo.delayTime.value = STEP * 3;
     const back = gain(0.36, echo);
     echo.connect(back);
@@ -197,8 +298,8 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
     return { mode, bus, verb, duck, L, padTone, bassTone, arpIn, echo, back, t0: at, step: 0 };
   }
 
-  function closeSession(s, over) {
-    const now = ctx.currentTime;
+  function closeSession(s: Session, over: number) {
+    const now = (ctx as BaseAudioContext).currentTime;
     s.bus.gain.cancelScheduledValues(now);
     s.bus.gain.setTargetAtTime(0, now, over / 4);
     s.closed = now + over + 0.1;
@@ -212,14 +313,14 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
     setTimeout(drop, (over + 0.4) * 1000);
   }
 
-  const chordAt = (t) => {
+  const chordAt = (t: number) => {
     if (!session) return SONG[0];
     const list = session.mode === 'bed' ? BED : SONG;
     const bar = Math.floor(Math.max(0, t - session.t0) / BAR);
     return list[(session.mode === 'bed' ? bar >> 1 : bar) % list.length];
   };
 
-  function pad(s, chord, t, length, level) {
+  function pad(s: Session, chord: Chord, t: number, length: number, level: number) {
     const amp = gain(0, s.padTone);
     param(amp.gain, [
       [0, t],
@@ -234,7 +335,7 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
     play(src, [amp], t, t + length + 0.75);
   }
 
-  function bass(s, midi, t, v, len = STEP * 0.92) {
+  function bass(s: Session, midi: number, t: number, v: number, len = STEP * 0.92) {
     const amp = gain(0, s.bassTone);
     param(amp.gain, [
       [0, t],
@@ -256,7 +357,7 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
     );
   }
 
-  function pluck(s, midi, t, v) {
+  function pluck(s: Session, midi: number, t: number, v: number) {
     const amp = gain(0, s.arpIn);
     const tone = filter('lowpass', 900, 5, amp);
     param(tone.frequency, [
@@ -276,7 +377,7 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
     );
   }
 
-  function kick(s, t, level) {
+  function kick(s: Session, t: number, level: number) {
     const amp = gain(0, s.L.kick);
     param(amp.gain, [
       [0, t],
@@ -299,7 +400,7 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
     ]);
   }
 
-  function snare(s, t) {
+  function snare(s: Session, t: number) {
     const amp = gain(0, s.L.snare);
     param(amp.gain, [
       [0, t],
@@ -316,7 +417,7 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
     play([noise(band), osc('triangle', 185, body)], [amp, band, body], t, t + 0.21);
   }
 
-  function hat(s, t, v, len) {
+  function hat(s: Session, t: number, v: number, len: number) {
     const amp = gain(0, s.L.hats);
     param(amp.gain, [
       [v, t],
@@ -326,7 +427,7 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
     play([noise(hp)], [amp, hp], t, t + len + 0.01);
   }
 
-  function scheduleStep(s, n, t) {
+  function scheduleStep(s: Session, n: number, t: number) {
     const i = n % 16,
       bar = Math.floor(n / 16);
     if (s.mode === 'bed') {
@@ -344,11 +445,11 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
     const c = SONG[bar % SONG.length];
     // Layers glide in quickly and leave over about two bars, so a dud thins the mix without a hole in it.
     for (const k in LAYERS) {
-      const want = LAYERS[k](heat);
-      const was = s[k] ?? 0;
+      const want = LAYERS[k as Layer](heat);
+      const was = s[k as Layer] ?? 0;
       if (Math.abs(want - was) > 0.004) {
-        s.L[k].gain.setTargetAtTime(want, t, want > was ? 0.5 : 1.1);
-        s[k] = want;
+        s.L[k as Layer].gain.setTargetAtTime(want, t, want > was ? 0.5 : 1.1);
+        s[k as Layer] = want;
       }
     }
     s.open = (s.open ?? 0) + (heat - (s.open ?? 0)) * 0.06;
@@ -358,7 +459,7 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
     if (i === 0) pad(s, c, t, BAR, 0.04);
     if (BASS[i]) bass(s, c.root + (i === 6 || i === 13 ? 12 : 0), t, BASS[i]);
     // Quiet layers are not worth their oscillators, but a layer still fading out keeps playing.
-    const heard = (k) => {
+    const heard = (k: Layer) => {
       s.tail ??= {};
       if (LAYERS[k](heat) > 0.01) s.tail[k] = t;
       return t - (s.tail[k] ?? -99) < 4;
@@ -385,23 +486,23 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
   }
 
   // ---- shots ----
-  function ladder(chord) {
+  function ladder(chord: Chord) {
     const pcs = new Set(chord.pad.map((m) => m % 12));
-    const out = [];
+    const out: number[] = [];
     for (let m = 69; m <= 89; m++) if (pcs.has(m % 12)) out.push(m);
     return out;
   }
 
-  function steal(now) {
+  function steal(now: number) {
     while (shots.length && shots[0].end <= now) shots.shift();
     while (shots.length >= MAX_SHOTS) {
-      const v = shots.shift();
+      const v = shots.shift() as (typeof shots)[number];
       v.amp.gain.cancelScheduledValues(now);
       v.amp.gain.setTargetAtTime(0, now, 0.006);
     }
   }
 
-  const api = {
+  const api: GameAudio = {
     get muted() {
       return muted;
     },
@@ -424,12 +525,12 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
         if (!context) {
           setInterval(pump, 40);
           document.addEventListener('visibilitychange', () => {
-            if (document.hidden) ctx.suspend();
-            else if (!paused) ctx.resume();
+            if (document.hidden) (ctx as AudioContext).suspend();
+            else if (!paused) (ctx as AudioContext).resume();
           });
         }
       }
-      if (!context && ctx.state !== 'running') ctx.resume();
+      if (!context && ctx.state !== 'running') (ctx as AudioContext).resume();
     },
 
     setMuted(m) {
@@ -441,7 +542,7 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
           /* private mode */
         }
       }
-      g?.mute.gain.setTargetAtTime(muted ? 0 : 1, ctx.currentTime, 0.015);
+      g?.mute.gain.setTargetAtTime(muted ? 0 : 1, (ctx as BaseAudioContext).currentTime, 0.015);
     },
 
     start() {
@@ -462,7 +563,7 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       if (!ctx || !session) return;
       const t = ctx.currentTime;
       if (t - lastHit < 0.24 || rhythm < 0.24) return;
-      const amp = gain(0, g.sfx);
+      const amp = gain(0, (g as Graph).sfx);
       param(amp.gain, [
         [0, t],
         [0.035, t + 0.002, 'lin'],
@@ -500,7 +601,7 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
 
       const place = ctx.createStereoPanner();
       place.pan.value = clamp(pan, -1, 1) * 0.65;
-      place.connect(g.sfx);
+      place.connect((g as Graph).sfx);
       const amp = gain(1, place);
 
       // the beam: a very fast fall onto the note, then the note
@@ -566,7 +667,7 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       // Sags away from the key instead of landing on a note, with the top cut off.
       const place = ctx.createStereoPanner(); // from the gun that fired
       place.pan.value = pan;
-      place.connect(g.sfx);
+      place.connect((g as Graph).sfx);
       const amp = gain(0, place);
       param(amp.gain, [
         [0, t],
@@ -584,7 +685,7 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       for (const [o, f] of [
         [a, 146],
         [b, 155],
-      ])
+      ] as const)
         param(o.frequency, [
           [f, t],
           [f * 0.42, t + 0.27, 'exp'],
@@ -603,7 +704,7 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       const t = ctx.currentTime,
         len = Math.max(0.3, seconds),
         f = deep ? 98 : 196;
-      const amp = gain(0, g.sfx),
+      const amp = gain(0, (g as Graph).sfx),
         tone = filter('lowpass', 900, 3, amp);
       const a = osc('sawtooth', f, tone),
         b = osc('square', f * 1.005, tone);
@@ -615,7 +716,7 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       }
       param(amp.gain, [[0, t + len + 0.08, 'lin']]);
       play([a, b], [amp, tone], t, t + len + 0.1);
-      const thud = gain(0, g.sfx),
+      const thud = gain(0, (g as Graph).sfx),
         end = t + len;
       param(thud.gain, [
         [0, end],
@@ -632,7 +733,7 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
 
     /** The flight was skipped: no engines behind the results. */
     land() {
-      engines?.gain.setTargetAtTime(0, ctx.currentTime, 0.06);
+      engines?.gain.setTargetAtTime(0, (ctx as BaseAudioContext).currentTime, 0.06);
     },
 
     /** A firework, some way off: a soft thump with a breath of crackle behind it. */
@@ -641,7 +742,7 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       const t = ctx.currentTime + 0.05;
       const place = ctx.createStereoPanner();
       place.pan.value = clamp(pan, -1, 1) * 0.7;
-      place.connect(g.sfx);
+      place.connect((g as Graph).sfx);
       const thump = gain(0, place),
         f = 74 + Math.random() * 26;
       param(thump.gain, [
@@ -674,7 +775,7 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       session = openSession('bed', boom + 3.4);
 
       // the engines open up as the nose lifts, and fall away with the air
-      engines = gain(1, g.sfx); // its own gain, with nothing scheduled on it, so it can be cut at any moment
+      engines = gain(1, (g as Graph).sfx); // its own gain, with nothing scheduled on it, so it can be cut at any moment
       const push = gain(0, engines),
         roar = filter('lowpass', 90, 0.8, push),
         deep = gain(0.5, push);
@@ -698,7 +799,7 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       ]);
       play([noise(roar), rumble], [push, roar, deep, engines], t, t + 5.7);
 
-      const rise = gain(0, g.music);
+      const rise = gain(0, (g as Graph).music);
       param(rise.gain, [
         [0, t],
         [0.2, boom - 0.03, 'lin'],
@@ -717,8 +818,8 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       ]);
       play([noise(sweep), o], [rise, sweep, up], t, boom + 0.03);
 
-      const home = gain(1, g.music),
-        homeWet = gain(1, g.hall); // start() fades these if you replay early
+      const home = gain(1, (g as Graph).music),
+        homeWet = gain(1, (g as Graph).hall); // start() fades these if you replay early
       ending = [home, homeWet, engines];
       // Home, in D major: the only F sharp in the score.
       const amp = gain(0, home);
@@ -758,20 +859,20 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       if (!ctx || paused) return;
       paused = true;
       const t = ctx.currentTime;
-      g.fade.gain.cancelScheduledValues(t);
-      g.fade.gain.setTargetAtTime(0, t, 0.025);
-      if (!context) suspendTimer = setTimeout(() => paused && ctx.suspend(), 160);
+      (g as Graph).fade.gain.cancelScheduledValues(t);
+      (g as Graph).fade.gain.setTargetAtTime(0, t, 0.025);
+      if (!context) suspendTimer = setTimeout(() => paused && (ctx as AudioContext).suspend(), 160);
     },
 
     resume() {
       if (!ctx) return;
       clearTimeout(suspendTimer);
-      if (!context && ctx.state !== 'running') ctx.resume();
+      if (!context && ctx.state !== 'running') (ctx as AudioContext).resume();
       if (!paused) return;
       paused = false;
       const t = ctx.currentTime;
-      g.fade.gain.cancelScheduledValues(t);
-      g.fade.gain.setTargetAtTime(1, t, 0.04);
+      (g as Graph).fade.gain.cancelScheduledValues(t);
+      (g as Graph).fade.gain.setTargetAtTime(1, t, 0.04);
       pump();
     },
 

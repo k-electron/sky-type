@@ -18,7 +18,7 @@
     "test:smoke": "pnpm build && SMOKE_ONLY=1 playwright test --project smoke",
     "lint": "biome check --error-on-warnings",
     "format": "biome check --write",
-    "typecheck": "tsc && tsc -p test",
+    "typecheck": "! find src -type f | grep -E '\\.[cm]?jsx?$' && tsc && tsc -p test",
     "prepare": "git config blame.ignoreRevsFile ':(optional).git-blame-ignore-revs'; git config core.hooksPath .githooks || true"
   },
   "dependencies": {
