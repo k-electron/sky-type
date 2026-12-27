@@ -274,7 +274,7 @@ if (part === 'assists') {
   ok('restart brings everything back', s.keyboard === 1 && s.hands === 1 && s.coloured && !s.cursor && (await hud()) > 200);
   await burst(p, codes, 0, codes.length, 60);
   await until(p, { results: true });
-  await p.waitForTimeout(1300);
+  await p.waitForFunction(() => window.__sky.ascent.t > 7.6);
   ok('the results show the keyboard', (await hud()) > 200);
   await p.keyboard.press('Enter');
   await until(p, { index: 0, inRange: true });
@@ -316,7 +316,7 @@ if (part === 'finish') {
   await p.keyboard.press('Enter');
   ok('an enter just as the results appear does not throw them away', (await state(p)).results);
   ok('results come after the flight', (await p.evaluate(() => window.__sky.ascent.t)) > 6);
-  await p.waitForTimeout(900);
+  await p.waitForFunction(() => window.__sky.ascent.t > 7.2); // game seconds: they fall behind the clock when the machine is busy
   await shot(p, 'results');
   await p.keyboard.press('Space');
   ok('space does not leave the results', (await state(p)).results);
@@ -333,7 +333,7 @@ if (part === 'finish') {
   await p.keyboard.press('Enter');
   s = await p.evaluate(() => ({ results: JSON.parse(window.render_game_to_text()).results, space: window.__sky.ascent.space }));
   ok('enter skips to the results once under way, and a second one leaves them up', s.results && s.space === 1);
-  await p.waitForTimeout(900);
+  await p.waitForFunction(() => window.__sky.ascent.t > 7.2);
   await p.keyboard.press('Enter');
   await until(p, { inRange: true });
   s = await state(p);
