@@ -39,17 +39,36 @@ export class Run {
     this.emit('start');
   }
 
-  get inRange() { return this.phase === 'playing' && this.front === this.head; }
+  get inRange() {
+    return this.phase === 'playing' && this.front === this.head;
+  }
   /** How many places ship i is from shoot range. The rest keep closing in while the first one waits. */
-  ahead(i) { return i - this.front - (i > this.head ? this.creep : 0); }
-  get expected() { return this.seq[this.head + this.pending] ?? null; }
-  get progress() { return this.head / this.seq.length; }
-  get accuracy() { const hits = this.head; return hits + this.duds ? hits / (hits + this.duds) : 1; }
-  get wpm() { return this.time > 0.5 ? (this.head / 5) / (this.time / 60) : 0; }
+  ahead(i) {
+    return i - this.front - (i > this.head ? this.creep : 0);
+  }
+  get expected() {
+    return this.seq[this.head + this.pending] ?? null;
+  }
+  get progress() {
+    return this.head / this.seq.length;
+  }
+  get accuracy() {
+    const hits = this.head;
+    return hits + this.duds ? hits / (hits + this.duds) : 1;
+  }
+  get wpm() {
+    return this.time > 0.5 ? this.head / 5 / (this.time / 60) : 0;
+  }
   /** Seconds a kill over the last three, which a sudden burst changes at once. */
-  get pace() { const k = this.kills, n = Math.min(3, k.length - 1); return n > 0 ? (k.at(-1) - k.at(-1 - n)) / n : this.rhythm; }
+  get pace() {
+    const k = this.kills,
+      n = Math.min(3, k.length - 1);
+    return n > 0 ? (k.at(-1) - k.at(-1 - n)) / n : this.rhythm;
+  }
   /** 0..1, how deep into a clean fast streak the player is. Drives music and scenery. */
-  get heat() { return Math.min(1, this.streak / 60); }
+  get heat() {
+    return Math.min(1, this.streak / 60);
+  }
 
   /** Returns 'hit' | 'queued' | 'dud' | 'ignored'. */
   press(code) {
@@ -81,11 +100,16 @@ export class Run {
     this.lastPress = this.time;
     this.stat(code).hits++;
     this.pending++;
-    if (this.inRange) { this.fire(); return 'hit'; }
+    if (this.inRange) {
+      this.fire();
+      return 'hit';
+    }
     return 'queued';
   }
 
-  stat(code) { return (this.perKey[code] ??= { hits: 0, time: 0, timed: 0, duds: 0 }); }
+  stat(code) {
+    return (this.perKey[code] ??= { hits: 0, time: 0, timed: 0, duds: 0 });
+  }
 
   fire() {
     const target = this.seq[this.head];
@@ -133,7 +157,11 @@ export class Run {
     }
     // Spend the whole step, so a slow frame can clear several queued shots, one ship at a time.
     let left = dt;
-    while (left > 1e-9 && this.front < this.head && (this.phase === 'playing' || this.phase === 'intro')) {
+    while (
+      left > 1e-9 &&
+      this.front < this.head &&
+      (this.phase === 'playing' || this.phase === 'intro')
+    ) {
       const step = this.pending ? Math.min(left, RUSH.step) : left;
       left -= this.pending ? this.rush(step) : this.glide(step);
       if (this.front < this.head) continue;
@@ -146,9 +174,11 @@ export class Run {
 
   /** Nothing typed ahead: the next ship eases in at the player's own pace. Returns the time used. */
   glide(dt) {
-    const gap = this.head - this.front, intro = this.phase === 'intro';
+    const gap = this.head - this.front,
+      intro = this.phase === 'intro';
     const [from, power, time] = intro ? [INTRO_FROM, 2.2, INTRO_TIME] : [1, 2, this.advanceTime()];
-    const x = (gap / from) ** (1 / power), next = x - dt / time; // x is the share of the approach still to run
+    const x = (gap / from) ** (1 / power),
+      next = x - dt / time; // x is the share of the approach still to run
     this.front = next > 1e-9 ? this.head - from * next ** power : this.head;
     this.speed = ((from * power) / time) * Math.max(0, next) ** (power - 1);
     return next > 1e-9 ? dt : x * time;
@@ -156,7 +186,8 @@ export class Run {
 
   /** Keys are waiting: the convoy gathers speed, more the further behind it is, so no shot is ever long in coming. */
   rush(dt) {
-    const gap = this.head - this.front, behind = gap + this.pending - 1; // places to the last key typed
+    const gap = this.head - this.front,
+      behind = gap + this.pending - 1; // places to the last key typed
     const want = Math.min(RUSH.most, Math.max(RUSH.least, behind / RUSH.lag));
     this.speed += (want - this.speed) * (1 - Math.exp(-dt / RUSH.ramp));
     const used = Math.min(dt, gap / this.speed);

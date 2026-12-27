@@ -12,7 +12,10 @@ const MAX_SHOTS = 10;
 
 const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
-const smooth = (v, a, b) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
+const smooth = (v, a, b) => {
+  const t = clamp((v - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
 
 // bass root, pad voicing. One bar each.
 const SONG = [
@@ -46,29 +49,68 @@ const LAYERS = {
   hats: (h) => smooth(h, 0.35, 0.75),
 };
 
-function readMuted() { try { return localStorage.getItem(MUTE_KEY) === '1'; } catch { return false; } }
+function readMuted() {
+  try {
+    return localStorage.getItem(MUTE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 /** `context`, `music` and `sfx` exist so a test can render one bus offline. */
 export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLevel = 1 } = {}) {
-  let ctx = null, g = null, session = null;
+  let ctx = null,
+    g = null,
+    session = null;
   let muted = context ? false : readMuted();
-  let paused = false, suspendTimer = 0;
-  let heat = 0, rhythm = 0.42, lastHit = -9, walk = 4, dir = 1;
+  let paused = false,
+    suspendTimer = 0;
+  let heat = 0,
+    rhythm = 0.42,
+    lastHit = -9,
+    walk = 4,
+    dir = 1;
   let live = 0; // voices that have started and not yet been disconnected
   const shots = [];
 
   // ---- building blocks ----
-  const param = (p, points) => { // [value, time, 'set' | 'lin' | 'exp']
+  const param = (p, points) => {
+    // [value, time, 'set' | 'lin' | 'exp']
     for (const [v, t, how = 'set'] of points) {
       if (how === 'set') p.setValueAtTime(v, t);
       else if (how === 'lin') p.linearRampToValueAtTime(v, t);
       else p.exponentialRampToValueAtTime(Math.max(v, 1e-4), t);
     }
   };
-  const gain = (v = 1, to) => { const n = ctx.createGain(); n.gain.value = v; if (to) n.connect(to); return n; };
-  const filter = (type, freq, q, to) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = freq; n.Q.value = q; if (to) n.connect(to); return n; };
-  const osc = (type, freq, to, detune = 0) => { const n = ctx.createOscillator(); n.type = type; n.frequency.value = freq; n.detune.value = detune; n.connect(to); return n; };
-  const noise = (to) => { const n = ctx.createBufferSource(); n.buffer = g.noise; n.loop = true; n.connect(to); return n; };
+  const gain = (v = 1, to) => {
+    const n = ctx.createGain();
+    n.gain.value = v;
+    if (to) n.connect(to);
+    return n;
+  };
+  const filter = (type, freq, q, to) => {
+    const n = ctx.createBiquadFilter();
+    n.type = type;
+    n.frequency.value = freq;
+    n.Q.value = q;
+    if (to) n.connect(to);
+    return n;
+  };
+  const osc = (type, freq, to, detune = 0) => {
+    const n = ctx.createOscillator();
+    n.type = type;
+    n.frequency.value = freq;
+    n.detune.value = detune;
+    n.connect(to);
+    return n;
+  };
+  const noise = (to) => {
+    const n = ctx.createBufferSource();
+    n.buffer = g.noise;
+    n.loop = true;
+    n.connect(to);
+    return n;
+  };
 
   /** Start sources together, and take every node of the voice off the graph once the last one ends. */
   function play(sources, nodes, t0, t1) {
@@ -80,19 +122,24 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
         for (const n of [...sources, ...nodes]) n.disconnect();
         live--;
       };
-      if (s.buffer) s.start(t0, Math.random() * 0.8); else s.start(t0);
+      if (s.buffer) s.start(t0, Math.random() * 0.8);
+      else s.start(t0);
       s.stop(t1);
     }
   }
 
-  let ending = [], engines = null; // buses of the last finale
+  let ending = [],
+    engines = null; // buses of the last finale
 
   function build() {
     const out = gain(0.86, ctx.destination);
     const mute = gain(muted ? 0 : 1, out);
     const limiter = ctx.createDynamicsCompressor();
-    param(limiter.threshold, [[-7, 0]]); param(limiter.knee, [[4, 0]]); param(limiter.ratio, [[20, 0]]);
-    param(limiter.attack, [[0.002, 0]]); param(limiter.release, [[0.14, 0]]);
+    param(limiter.threshold, [[-7, 0]]);
+    param(limiter.knee, [[4, 0]]);
+    param(limiter.ratio, [[20, 0]]);
+    param(limiter.attack, [[0.002, 0]]);
+    param(limiter.release, [[0.14, 0]]);
     limiter.connect(mute);
     const fade = gain(1, limiter); // pause
     const music = gain(0.62 * musicLevel, fade);
@@ -117,7 +164,12 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
     }
     const hall = ctx.createConvolver();
     hall.buffer = ir;
-    const verb = (level, to) => { const send = gain(1); send.connect(hall); hall.connect(gain(level, to)); return send; };
+    const verb = (level, to) => {
+      const send = gain(1);
+      send.connect(hall);
+      hall.connect(gain(level, to));
+      return send;
+    };
     g = { mute, fade, music, sfx, noise: noiseBuf, hall: verb(0.5, fade) };
     g.sfxVerb = gain(0.16, g.hall); // sent after the bus fader, so soloing a bus also solos its tail
     sfx.connect(g.sfxVerb);
@@ -131,7 +183,8 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
     const verb = gain(0.3 * musicLevel, g.hall);
     bus.connect(verb);
     const L = {};
-    for (const k of Object.keys(LAYERS)) L[k] = gain(k === 'pad' || k === 'bass' ? 1 : 0, k === 'kick' || k === 'snare' ? bus : duck);
+    for (const k of Object.keys(LAYERS))
+      L[k] = gain(k === 'pad' || k === 'bass' ? 1 : 0, k === 'kick' || k === 'snare' ? bus : duck);
     const padTone = filter('lowpass', 700, 0.6, L.pad);
     const bassTone = filter('lowpass', 420, 2.5, L.bass);
     const echo = ctx.createDelay(1);
@@ -149,7 +202,12 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
     s.bus.gain.cancelScheduledValues(now);
     s.bus.gain.setTargetAtTime(0, now, over / 4);
     s.closed = now + over + 0.1;
-    const drop = () => { s.bus.disconnect(); s.verb.disconnect(); s.back.disconnect(); s.echo.disconnect(); };
+    const drop = () => {
+      s.bus.disconnect();
+      s.verb.disconnect();
+      s.back.disconnect();
+      s.echo.disconnect();
+    };
     if (context) return; // offline renders are short and collected whole
     setTimeout(drop, (over + 0.4) * 1000);
   }
@@ -163,59 +221,124 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
 
   function pad(s, chord, t, length, level) {
     const amp = gain(0, s.padTone);
-    param(amp.gain, [[0, t], [level, t + 0.5, 'lin'], [level * 0.85, t + length - 0.1, 'lin'], [0, t + length + 0.7, 'lin']]);
-    const src = chord.pad.flatMap((m, i) => [osc('sawtooth', hz(m), amp, -7 + i), osc('sawtooth', hz(m), amp, 7 - i)]);
+    param(amp.gain, [
+      [0, t],
+      [level, t + 0.5, 'lin'],
+      [level * 0.85, t + length - 0.1, 'lin'],
+      [0, t + length + 0.7, 'lin'],
+    ]);
+    const src = chord.pad.flatMap((m, i) => [
+      osc('sawtooth', hz(m), amp, -7 + i),
+      osc('sawtooth', hz(m), amp, 7 - i),
+    ]);
     play(src, [amp], t, t + length + 0.75);
   }
 
   function bass(s, midi, t, v, len = STEP * 0.92) {
     const amp = gain(0, s.bassTone);
-    param(amp.gain, [[0, t], [0.15 * v, t + 0.006, 'lin'], [0.09 * v, t + len * 0.5, 'lin'], [0, t + len, 'lin']]);
+    param(amp.gain, [
+      [0, t],
+      [0.15 * v, t + 0.006, 'lin'],
+      [0.09 * v, t + len * 0.5, 'lin'],
+      [0, t + len, 'lin'],
+    ]);
     const sub = gain(0, s.L.bass);
-    param(sub.gain, [[0, t], [0.13 * v, t + 0.008, 'lin'], [0, t + len, 'lin']]);
-    play([osc('sawtooth', hz(midi), amp), osc('square', hz(midi), amp, 6), osc('sine', hz(midi), sub)], [amp, sub], t, t + len + 0.01);
+    param(sub.gain, [
+      [0, t],
+      [0.13 * v, t + 0.008, 'lin'],
+      [0, t + len, 'lin'],
+    ]);
+    play(
+      [osc('sawtooth', hz(midi), amp), osc('square', hz(midi), amp, 6), osc('sine', hz(midi), sub)],
+      [amp, sub],
+      t,
+      t + len + 0.01,
+    );
   }
 
   function pluck(s, midi, t, v) {
     const amp = gain(0, s.arpIn);
     const tone = filter('lowpass', 900, 5, amp);
-    param(tone.frequency, [[900 + 2600 * heat, t], [600, t + 0.16, 'exp']]);
-    param(amp.gain, [[0, t], [v, t + 0.004, 'lin'], [0.0005, t + 0.2, 'exp']]);
-    play([osc('sawtooth', hz(midi), tone), osc('square', hz(midi), tone, 9)], [amp, tone], t, t + 0.21);
+    param(tone.frequency, [
+      [900 + 2600 * heat, t],
+      [600, t + 0.16, 'exp'],
+    ]);
+    param(amp.gain, [
+      [0, t],
+      [v, t + 0.004, 'lin'],
+      [0.0005, t + 0.2, 'exp'],
+    ]);
+    play(
+      [osc('sawtooth', hz(midi), tone), osc('square', hz(midi), tone, 9)],
+      [amp, tone],
+      t,
+      t + 0.21,
+    );
   }
 
   function kick(s, t, level) {
     const amp = gain(0, s.L.kick);
-    param(amp.gain, [[0, t], [0.55, t + 0.002, 'lin'], [0.3, t + 0.07, 'exp'], [0.0005, t + 0.26, 'exp']]);
+    param(amp.gain, [
+      [0, t],
+      [0.55, t + 0.002, 'lin'],
+      [0.3, t + 0.07, 'exp'],
+      [0.0005, t + 0.26, 'exp'],
+    ]);
     const o = osc('sine', 150, amp);
-    param(o.frequency, [[165, t], [52, t + 0.06, 'exp'], [43, t + 0.24, 'exp']]);
+    param(o.frequency, [
+      [165, t],
+      [52, t + 0.06, 'exp'],
+      [43, t + 0.24, 'exp'],
+    ]);
     play([o], [amp], t, t + 0.27);
     const p = s.duck.gain;
     const low = 1 - 0.42 * level;
-    param(p, [[low, t + 0.012, 'lin'], [1, t + STEP * 2.6, 'lin']]);
+    param(p, [
+      [low, t + 0.012, 'lin'],
+      [1, t + STEP * 2.6, 'lin'],
+    ]);
   }
 
   function snare(s, t) {
     const amp = gain(0, s.L.snare);
-    param(amp.gain, [[0, t], [0.3, t + 0.002, 'lin'], [0.13, t + 0.09, 'exp'], [0.0005, t + 0.2, 'exp']]);
+    param(amp.gain, [
+      [0, t],
+      [0.3, t + 0.002, 'lin'],
+      [0.13, t + 0.09, 'exp'],
+      [0.0005, t + 0.2, 'exp'],
+    ]);
     const band = filter('bandpass', 1700, 0.7, amp);
     const body = gain(0, s.L.snare);
-    param(body.gain, [[0.22, t], [0.0005, t + 0.1, 'exp']]);
+    param(body.gain, [
+      [0.22, t],
+      [0.0005, t + 0.1, 'exp'],
+    ]);
     play([noise(band), osc('triangle', 185, body)], [amp, band, body], t, t + 0.21);
   }
 
   function hat(s, t, v, len) {
     const amp = gain(0, s.L.hats);
-    param(amp.gain, [[v, t], [0.0005, t + len, 'exp']]);
+    param(amp.gain, [
+      [v, t],
+      [0.0005, t + len, 'exp'],
+    ]);
     const hp = filter('highpass', 7800, 0.7, amp);
     play([noise(hp)], [amp, hp], t, t + len + 0.01);
   }
 
   function scheduleStep(s, n, t) {
-    const i = n % 16, bar = Math.floor(n / 16);
+    const i = n % 16,
+      bar = Math.floor(n / 16);
     if (s.mode === 'bed') {
-      if (n % 32 === 0) { const c = BED[(bar >> 1) % 4]; pad(s, c, t, BAR * 2, 0.036); bass(s, c.root, t, 0.35, BAR * 1.4); }
-      if (n % 4 === 2 && (n * 7) % 5 < 3) { const c = BED[(bar >> 1) % 4]; pluck(s, c.pad[(n * 3) % 5] + 12, t, 0.09); }
+      if (n % 32 === 0) {
+        const c = BED[(bar >> 1) % 4];
+        pad(s, c, t, BAR * 2, 0.036);
+        bass(s, c.root, t, 0.35, BAR * 1.4);
+      }
+      if (n % 4 === 2 && (n * 7) % 5 < 3) {
+        const c = BED[(bar >> 1) % 4];
+        pluck(s, c.pad[(n * 3) % 5] + 12, t, 0.09);
+      }
       return;
     }
     const c = SONG[bar % SONG.length];
@@ -223,7 +346,10 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
     for (const k in LAYERS) {
       const want = LAYERS[k](heat);
       const was = s[k] ?? 0;
-      if (Math.abs(want - was) > 0.004) { s.L[k].gain.setTargetAtTime(want, t, want > was ? 0.5 : 1.1); s[k] = want; }
+      if (Math.abs(want - was) > 0.004) {
+        s.L[k].gain.setTargetAtTime(want, t, want > was ? 0.5 : 1.1);
+        s[k] = want;
+      }
     }
     s.open = (s.open ?? 0) + (heat - (s.open ?? 0)) * 0.06;
     s.padTone.frequency.setTargetAtTime(620 + 1500 * s.open, t, 0.2);
@@ -232,10 +358,15 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
     if (i === 0) pad(s, c, t, BAR, 0.04);
     if (BASS[i]) bass(s, c.root + (i === 6 || i === 13 ? 12 : 0), t, BASS[i]);
     // Quiet layers are not worth their oscillators, but a layer still fading out keeps playing.
-    const heard = (k) => { s.tail ??= {}; if (LAYERS[k](heat) > 0.01) s.tail[k] = t; return t - (s.tail[k] ?? -99) < 4; };
+    const heard = (k) => {
+      s.tail ??= {};
+      if (LAYERS[k](heat) > 0.01) s.tail[k] = t;
+      return t - (s.tail[k] ?? -99) < 4;
+    };
     if (i % 4 === 0 && heard('kick')) kick(s, t, LAYERS.kick(heat));
     if ((i === 4 || i === 12) && heard('snare')) snare(s, t);
-    if (heard('hats')) hat(s, t, i % 4 === 2 ? 0.17 : 0.07 + 0.03 * (i % 2), i % 4 === 2 ? 0.09 : 0.035);
+    if (heard('hats'))
+      hat(s, t, i % 4 === 2 ? 0.17 : 0.07 + 0.03 * (i % 2), i % 4 === 2 ? 0.09 : 0.035);
     if (heard('arp')) pluck(s, c.pad[ARP[i]] + 12, t, i % 4 === 0 ? 0.17 : 0.12);
   }
 
@@ -245,7 +376,8 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
     // After a throttled tab, pick up at the present instead of replaying what was missed.
     const due = Math.ceil((now - session.t0) / STEP);
     if (session.step < due - 1) session.step = Math.max(0, due);
-    for (let t; (t = session.t0 + session.step * STEP) < now + LOOKAHEAD; session.step++) scheduleStep(session, session.step, Math.max(t, now));
+    for (let t; (t = session.t0 + session.step * STEP) < now + LOOKAHEAD; session.step++)
+      scheduleStep(session, session.step, Math.max(t, now));
   }
 
   // ---- shots ----
@@ -266,19 +398,30 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
   }
 
   const api = {
-    get muted() { return muted; },
-    set muted(m) { api.setMuted(m); },
+    get muted() {
+      return muted;
+    },
+    set muted(m) {
+      api.setMuted(m);
+    },
     /** Voices still on the graph. For tests. */
-    get voices() { return live; },
+    get voices() {
+      return live;
+    },
 
     unlock() {
       if (!ctx) {
-        try { ctx = context ?? new AudioContext({ latencyHint: 'interactive' }); } catch { return; }
+        try {
+          ctx = context ?? new AudioContext({ latencyHint: 'interactive' });
+        } catch {
+          return;
+        }
         build();
         if (!context) {
           setInterval(pump, 40);
           document.addEventListener('visibilitychange', () => {
-            if (document.hidden) ctx.suspend(); else if (!paused) ctx.resume();
+            if (document.hidden) ctx.suspend();
+            else if (!paused) ctx.resume();
           });
         }
       }
@@ -287,7 +430,13 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
 
     setMuted(m) {
       muted = !!m;
-      if (!context) { try { localStorage.setItem(MUTE_KEY, muted ? '1' : '0'); } catch { /* private mode */ } }
+      if (!context) {
+        try {
+          localStorage.setItem(MUTE_KEY, muted ? '1' : '0');
+        } catch {
+          /* private mode */
+        }
+      }
       g?.mute.gain.setTargetAtTime(muted ? 0 : 1, ctx.currentTime, 0.015);
     },
 
@@ -296,7 +445,10 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       if (session) closeSession(session, 0.25);
       for (const n of ending) n.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
       ending = [];
-      heat = 0; lastHit = -9; walk = 4; dir = 1;
+      heat = 0;
+      lastHit = -9;
+      walk = 4;
+      dir = 1;
       api.resume();
       session = openSession('song', ctx.currentTime + 0.06);
       pump();
@@ -307,7 +459,11 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       const t = ctx.currentTime;
       if (t - lastHit < 0.24 || rhythm < 0.24) return;
       const amp = gain(0, g.sfx);
-      param(amp.gain, [[0, t], [0.035, t + 0.002, 'lin'], [0.0005, t + 0.035, 'exp']]);
+      param(amp.gain, [
+        [0, t],
+        [0.035, t + 0.002, 'lin'],
+        [0.0005, t + 0.035, 'exp'],
+      ]);
       play([osc('sine', hz(98), amp)], [amp], t, t + 0.04);
     },
 
@@ -318,9 +474,18 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       const notes = ladder(chordAt(t));
       // A wandering line that turns round at the ends. Spaces drop it to the bottom of the chord.
       walk += WALK[Math.floor(Math.random() * WALK.length)] * dir;
-      if (walk >= notes.length - 1) { walk = notes.length - 1; dir = -1; }
-      if (walk <= 0) { walk = 0; dir = 1; }
-      if (endsWord) { walk = 1; dir = 1; }
+      if (walk >= notes.length - 1) {
+        walk = notes.length - 1;
+        dir = -1;
+      }
+      if (walk <= 0) {
+        walk = 0;
+        dir = 1;
+      }
+      if (endsWord) {
+        walk = 1;
+        dir = 1;
+      }
       const midi = endsWord || last ? notes[0] - 12 : notes[Math.min(walk, notes.length - 1)];
       const f = hz(midi);
       const heavy = last ? 1.5 : endsWord ? 1.2 : 1;
@@ -337,25 +502,56 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       // the beam: a very fast fall onto the note, then the note
       const beam = gain(0, amp);
       const tone = filter('lowpass', 5000, 1.5, beam);
-      param(tone.frequency, [[5200 + 1800 * h, t], [f * 2.2, t + len * 0.75, 'exp']]);
-      param(beam.gain, [[0, t], [level, t + 0.002, 'lin'], [level * 0.55, t + 0.045, 'exp'], [0.0005, t + len, 'exp']]);
-      const a = osc('triangle', f, tone), b = osc('sawtooth', f, tone, 5 + Math.random() * 6);
-      for (const o of [a, b]) param(o.frequency, [[f * (4.2 + Math.random() * 0.6), t], [f, t + 0.028, 'exp']]);
+      param(tone.frequency, [
+        [5200 + 1800 * h, t],
+        [f * 2.2, t + len * 0.75, 'exp'],
+      ]);
+      param(beam.gain, [
+        [0, t],
+        [level, t + 0.002, 'lin'],
+        [level * 0.55, t + 0.045, 'exp'],
+        [0.0005, t + len, 'exp'],
+      ]);
+      const a = osc('triangle', f, tone),
+        b = osc('sawtooth', f, tone, 5 + Math.random() * 6);
+      for (const o of [a, b])
+        param(o.frequency, [
+          [f * (4.2 + Math.random() * 0.6), t],
+          [f, t + 0.028, 'exp'],
+        ]);
       const quiet = gain(0.3);
-      b.disconnect(); b.connect(quiet); quiet.connect(tone);
+      b.disconnect();
+      b.connect(quiet);
+      quiet.connect(tone);
 
       // the hull giving way
       const thump = gain(0, amp);
       const low = 0.3 * heavy * fast;
       const tl = last ? 0.55 : endsWord ? 0.24 : 0.11;
-      param(thump.gain, [[0, t], [low, t + 0.004, 'lin'], [0.0005, t + tl, 'exp']]);
+      param(thump.gain, [
+        [0, t],
+        [low, t + 0.004, 'lin'],
+        [0.0005, t + tl, 'exp'],
+      ]);
       const c = osc('sine', 130, thump);
-      param(c.frequency, [[endsWord || last ? 120 : 150, t], [endsWord || last ? 38 : 52, t + tl * 0.7, 'exp']]);
+      param(c.frequency, [
+        [endsWord || last ? 120 : 150, t],
+        [endsWord || last ? 38 : 52, t + tl * 0.7, 'exp'],
+      ]);
       const crackle = gain(0, amp);
       const cl = last ? 0.5 : endsWord ? 0.2 : 0.07;
-      param(crackle.gain, [[0, t], [0.085 * heavy * fast, t + 0.004, 'lin'], [0.0005, t + cl, 'exp']]);
+      param(crackle.gain, [
+        [0, t],
+        [0.085 * heavy * fast, t + 0.004, 'lin'],
+        [0.0005, t + cl, 'exp'],
+      ]);
       const band = filter('bandpass', 1500 + Math.random() * 900, 0.8, crackle);
-      play([a, b, c, noise(band)], [place, amp, beam, tone, quiet, thump, crackle, band], t, t + Math.max(len, tl, cl) + 0.01);
+      play(
+        [a, b, c, noise(band)],
+        [place, amp, beam, tone, quiet, thump, crackle, band],
+        t,
+        t + Math.max(len, tl, cl) + 0.01,
+      );
       shots.push({ amp, end: t + Math.max(len, tl, cl) });
       api.lastNote = midi;
     },
@@ -368,11 +564,27 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       place.pan.value = pan;
       place.connect(g.sfx);
       const amp = gain(0, place);
-      param(amp.gain, [[0, t], [0.15, t + 0.006, 'lin'], [0.1, t + 0.09, 'lin'], [0.0005, t + 0.3, 'exp']]);
+      param(amp.gain, [
+        [0, t],
+        [0.15, t + 0.006, 'lin'],
+        [0.1, t + 0.09, 'lin'],
+        [0.0005, t + 0.3, 'exp'],
+      ]);
       const tone = filter('lowpass', 620, 2, amp);
-      param(tone.frequency, [[680, t], [150, t + 0.26, 'exp']]);
-      const a = osc('square', 146, tone), b = osc('sawtooth', 155, tone);
-      for (const [o, f] of [[a, 146], [b, 155]]) param(o.frequency, [[f, t], [f * 0.42, t + 0.27, 'exp']]);
+      param(tone.frequency, [
+        [680, t],
+        [150, t + 0.26, 'exp'],
+      ]);
+      const a = osc('square', 146, tone),
+        b = osc('sawtooth', 155, tone);
+      for (const [o, f] of [
+        [a, 146],
+        [b, 155],
+      ])
+        param(o.frequency, [
+          [f, t],
+          [f * 0.42, t + 0.27, 'exp'],
+        ]);
       const chop = gain(0.6, amp); // stutter: the cannon choking
       const lfo = osc('square', 31, chop.gain);
       const fizz = filter('bandpass', 480, 1.2, chop);
@@ -384,9 +596,13 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
     /** Power failing over `seconds`: a hum that sags with every dip of the flicker, then a dull clunk. */
     fail({ seconds = 1.2, deep = true } = {}) {
       if (!ctx) return;
-      const t = ctx.currentTime, len = Math.max(0.3, seconds), f = deep ? 98 : 196;
-      const amp = gain(0, g.sfx), tone = filter('lowpass', 900, 3, amp);
-      const a = osc('sawtooth', f, tone), b = osc('square', f * 1.005, tone);
+      const t = ctx.currentTime,
+        len = Math.max(0.3, seconds),
+        f = deep ? 98 : 196;
+      const amp = gain(0, g.sfx),
+        tone = filter('lowpass', 900, 3, amp);
+      const a = osc('sawtooth', f, tone),
+        b = osc('square', f * 1.005, tone);
       for (const [k, v] of FLICKER) {
         const at = t + 0.01 + k * len;
         param(amp.gain, [[0.012 + 0.055 * v * (1 - k * 0.5), at, 'lin']]);
@@ -395,15 +611,25 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       }
       param(amp.gain, [[0, t + len + 0.08, 'lin']]);
       play([a, b], [amp, tone], t, t + len + 0.1);
-      const thud = gain(0, g.sfx), end = t + len;
-      param(thud.gain, [[0, end], [deep ? 0.26 : 0.12, end + 0.004, 'lin'], [0.0005, end + 0.22, 'exp']]);
+      const thud = gain(0, g.sfx),
+        end = t + len;
+      param(thud.gain, [
+        [0, end],
+        [deep ? 0.26 : 0.12, end + 0.004, 'lin'],
+        [0.0005, end + 0.22, 'exp'],
+      ]);
       const c = osc('sine', 90, thud);
-      param(c.frequency, [[deep ? 96 : 180, end], [deep ? 38 : 70, end + 0.16, 'exp']]);
+      param(c.frequency, [
+        [deep ? 96 : 180, end],
+        [deep ? 38 : 70, end + 0.16, 'exp'],
+      ]);
       play([c], [thud], end, end + 0.23);
     },
 
     /** The flight was skipped: no engines behind the results. */
-    land() { engines?.gain.setTargetAtTime(0, ctx.currentTime, 0.06); },
+    land() {
+      engines?.gain.setTargetAtTime(0, ctx.currentTime, 0.06);
+    },
 
     /** A firework, some way off: a soft thump with a breath of crackle behind it. */
     pop({ pan = 0, size = 1 } = {}) {
@@ -412,12 +638,27 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
       const place = ctx.createStereoPanner();
       place.pan.value = clamp(pan, -1, 1) * 0.7;
       place.connect(g.sfx);
-      const thump = gain(0, place), f = 74 + Math.random() * 26;
-      param(thump.gain, [[0, t], [0.17 * size, t + 0.005, 'lin'], [0.0005, t + 0.34, 'exp']]);
+      const thump = gain(0, place),
+        f = 74 + Math.random() * 26;
+      param(thump.gain, [
+        [0, t],
+        [0.17 * size, t + 0.005, 'lin'],
+        [0.0005, t + 0.34, 'exp'],
+      ]);
       const o = osc('sine', f, thump);
-      param(o.frequency, [[f * 1.5, t], [f * 0.5, t + 0.26, 'exp']]);
-      const air = gain(0, place), band = filter('bandpass', 1300 + Math.random() * 900, 0.6, air);
-      param(air.gain, [[0, t], [0.05 * size, t + 0.006, 'lin'], [0.012, t + 0.12, 'exp'], [0.022 * size, t + 0.42, 'lin'], [0.0005, t + 0.95, 'exp']]);
+      param(o.frequency, [
+        [f * 1.5, t],
+        [f * 0.5, t + 0.26, 'exp'],
+      ]);
+      const air = gain(0, place),
+        band = filter('bandpass', 1300 + Math.random() * 900, 0.6, air);
+      param(air.gain, [
+        [0, t],
+        [0.05 * size, t + 0.006, 'lin'],
+        [0.012, t + 0.12, 'exp'],
+        [0.022 * size, t + 0.42, 'lin'],
+        [0.0005, t + 0.95, 'exp'],
+      ]);
       play([o, noise(band)], [place, thump, air, band], t, t + 0.97);
     },
 
@@ -430,37 +671,82 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
 
       // the engines open up as the nose lifts, and fall away with the air
       engines = gain(1, g.sfx); // its own gain, with nothing scheduled on it, so it can be cut at any moment
-      const push = gain(0, engines), roar = filter('lowpass', 90, 0.8, push), deep = gain(0.5, push);
-      param(push.gain, [[0, t + 0.25], [0.2, t + 1.5, 'lin'], [0.17, t + 3, 'lin'], [0, t + 5.6, 'lin']]);
-      param(roar.frequency, [[90, t + 0.25], [760, t + 1.9, 'exp'], [420, t + 3.2, 'exp'], [70, t + 5.6, 'exp']]);
+      const push = gain(0, engines),
+        roar = filter('lowpass', 90, 0.8, push),
+        deep = gain(0.5, push);
+      param(push.gain, [
+        [0, t + 0.25],
+        [0.2, t + 1.5, 'lin'],
+        [0.17, t + 3, 'lin'],
+        [0, t + 5.6, 'lin'],
+      ]);
+      param(roar.frequency, [
+        [90, t + 0.25],
+        [760, t + 1.9, 'exp'],
+        [420, t + 3.2, 'exp'],
+        [70, t + 5.6, 'exp'],
+      ]);
       const rumble = osc('sine', 38, deep);
-      param(rumble.frequency, [[34, t + 0.25], [58, t + 1.9, 'exp'], [30, t + 5.6, 'exp']]);
+      param(rumble.frequency, [
+        [34, t + 0.25],
+        [58, t + 1.9, 'exp'],
+        [30, t + 5.6, 'exp'],
+      ]);
       play([noise(roar), rumble], [push, roar, deep, engines], t, t + 5.7);
 
       const rise = gain(0, g.music);
-      param(rise.gain, [[0, t], [0.2, boom - 0.03, 'lin'], [0, boom + 0.02, 'lin']]);
+      param(rise.gain, [
+        [0, t],
+        [0.2, boom - 0.03, 'lin'],
+        [0, boom + 0.02, 'lin'],
+      ]);
       const sweep = filter('bandpass', 400, 1.4, rise);
-      param(sweep.frequency, [[350, t], [5200, boom, 'exp']]);
+      param(sweep.frequency, [
+        [350, t],
+        [5200, boom, 'exp'],
+      ]);
       const up = gain(0.14, rise);
       const o = osc('sawtooth', hz(50), up);
-      param(o.frequency, [[hz(50), t], [hz(74), boom, 'exp']]);
+      param(o.frequency, [
+        [hz(50), t],
+        [hz(74), boom, 'exp'],
+      ]);
       play([noise(sweep), o], [rise, sweep, up], t, boom + 0.03);
 
-      const home = gain(1, g.music), homeWet = gain(1, g.hall); // start() fades these if you replay early
+      const home = gain(1, g.music),
+        homeWet = gain(1, g.hall); // start() fades these if you replay early
       ending = [home, homeWet, engines];
       // Home, in D major: the only F sharp in the score.
       const amp = gain(0, home);
       const wet = gain(0.5 * musicLevel, homeWet);
       const tone = filter('lowpass', 3800, 0.5, amp);
       amp.connect(wet);
-      param(tone.frequency, [[4200, boom], [800, boom + 4.2, 'exp']]);
-      param(amp.gain, [[0, boom], [0.07, boom + 0.015, 'lin'], [0.045, boom + 1.4, 'lin'], [0, boom + 4.6, 'lin']]);
-      const src = [38, 45, 50, 57, 62, 66, 69, 76].flatMap((m) => [osc('sawtooth', hz(m), tone, -8), osc('sawtooth', hz(m), tone, 8)]);
+      param(tone.frequency, [
+        [4200, boom],
+        [800, boom + 4.2, 'exp'],
+      ]);
+      param(amp.gain, [
+        [0, boom],
+        [0.07, boom + 0.015, 'lin'],
+        [0.045, boom + 1.4, 'lin'],
+        [0, boom + 4.6, 'lin'],
+      ]);
+      const src = [38, 45, 50, 57, 62, 66, 69, 76].flatMap((m) => [
+        osc('sawtooth', hz(m), tone, -8),
+        osc('sawtooth', hz(m), tone, 8),
+      ]);
       play(src, [amp, wet, tone, home, homeWet], boom, boom + 4.65);
       const hit = gain(0, home);
-      param(hit.gain, [[0, boom], [0.6, boom + 0.004, 'lin'], [0.0005, boom + 1.3, 'exp']]);
+      param(hit.gain, [
+        [0, boom],
+        [0.6, boom + 0.004, 'lin'],
+        [0.0005, boom + 1.3, 'exp'],
+      ]);
       const sub = osc('sine', 110, hit);
-      param(sub.frequency, [[120, boom], [36.7, boom + 0.18, 'exp']]);
+      param(sub.frequency, [
+        [120, boom],
+        [36.7, boom + 0.18, 'exp'],
+      ]);
       play([sub], [hit], boom, boom + 1.32);
     },
 

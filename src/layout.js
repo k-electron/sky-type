@@ -8,44 +8,100 @@ export const BOARD_H = 5;
 
 // [code, legend, width in u, shifted legend]
 const ROWS = [
-  [['Backquote', '`', 1, '~'], ['Digit1', '1', 1, '!'], ['Digit2', '2', 1, '@'], ['Digit3', '3', 1, '#'],
-    ['Digit4', '4', 1, '$'], ['Digit5', '5', 1, '%'], ['Digit6', '6', 1, '^'], ['Digit7', '7', 1, '&'],
-    ['Digit8', '8', 1, '*'], ['Digit9', '9', 1, '('], ['Digit0', '0', 1, ')'], ['Minus', '-', 1, '_'],
-    ['Equal', '=', 1, '+'], ['Backspace', 'backspace', 2]],
-  [['Tab', 'tab', 1.5], ...'QWERTYUIOP'.split('').map((c) => ['Key' + c, c, 1]),
-    ['BracketLeft', '[', 1, '{'], ['BracketRight', ']', 1, '}'], ['Backslash', '\\', 1.5, '|']],
-  [['CapsLock', 'caps', 1.75], ...'ASDFGHJKL'.split('').map((c) => ['Key' + c, c, 1]),
-    ['Semicolon', ';', 1, ':'], ['Quote', "'", 1, '"'], ['Enter', 'enter', 2.25]],
-  [['ShiftLeft', 'shift', 2.25], ...'ZXCVBNM'.split('').map((c) => ['Key' + c, c, 1]),
-    ['Comma', ',', 1, '<'], ['Period', '.', 1, '>'], ['Slash', '/', 1, '?'], ['ShiftRight', 'shift', 2.75]],
-  [['ControlLeft', 'ctrl', 1.25], ['MetaLeft', 'win', 1.25], ['AltLeft', 'alt', 1.25], ['Space', '', 6.25],
-    ['AltRight', 'alt', 1.25], ['MetaRight', 'win', 1.25], ['ContextMenu', 'menu', 1.25], ['ControlRight', 'ctrl', 1.25]],
+  [
+    ['Backquote', '`', 1, '~'],
+    ['Digit1', '1', 1, '!'],
+    ['Digit2', '2', 1, '@'],
+    ['Digit3', '3', 1, '#'],
+    ['Digit4', '4', 1, '$'],
+    ['Digit5', '5', 1, '%'],
+    ['Digit6', '6', 1, '^'],
+    ['Digit7', '7', 1, '&'],
+    ['Digit8', '8', 1, '*'],
+    ['Digit9', '9', 1, '('],
+    ['Digit0', '0', 1, ')'],
+    ['Minus', '-', 1, '_'],
+    ['Equal', '=', 1, '+'],
+    ['Backspace', 'backspace', 2],
+  ],
+  [
+    ['Tab', 'tab', 1.5],
+    ...'QWERTYUIOP'.split('').map((c) => ['Key' + c, c, 1]),
+    ['BracketLeft', '[', 1, '{'],
+    ['BracketRight', ']', 1, '}'],
+    ['Backslash', '\\', 1.5, '|'],
+  ],
+  [
+    ['CapsLock', 'caps', 1.75],
+    ...'ASDFGHJKL'.split('').map((c) => ['Key' + c, c, 1]),
+    ['Semicolon', ';', 1, ':'],
+    ['Quote', "'", 1, '"'],
+    ['Enter', 'enter', 2.25],
+  ],
+  [
+    ['ShiftLeft', 'shift', 2.25],
+    ...'ZXCVBNM'.split('').map((c) => ['Key' + c, c, 1]),
+    ['Comma', ',', 1, '<'],
+    ['Period', '.', 1, '>'],
+    ['Slash', '/', 1, '?'],
+    ['ShiftRight', 'shift', 2.75],
+  ],
+  [
+    ['ControlLeft', 'ctrl', 1.25],
+    ['MetaLeft', 'win', 1.25],
+    ['AltLeft', 'alt', 1.25],
+    ['Space', '', 6.25],
+    ['AltRight', 'alt', 1.25],
+    ['MetaRight', 'win', 1.25],
+    ['ContextMenu', 'menu', 1.25],
+    ['ControlRight', 'ctrl', 1.25],
+  ],
 ];
 
 // Standard touch-typing columns. Digits sit on the same finger as the column below-right.
 const FINGERS = {
-  pinky: { L: 'Backquote Digit1 Tab KeyQ CapsLock KeyA ShiftLeft KeyZ ControlLeft MetaLeft',
-    R: 'Digit0 Minus Equal Backspace KeyP BracketLeft BracketRight Backslash Semicolon Quote Enter Slash ShiftRight MetaRight ContextMenu ControlRight' },
+  pinky: {
+    L: 'Backquote Digit1 Tab KeyQ CapsLock KeyA ShiftLeft KeyZ ControlLeft MetaLeft',
+    R: 'Digit0 Minus Equal Backspace KeyP BracketLeft BracketRight Backslash Semicolon Quote Enter Slash ShiftRight MetaRight ContextMenu ControlRight',
+  },
   ring: { L: 'Digit2 KeyW KeyS KeyX', R: 'Digit9 KeyO KeyL Period' },
   middle: { L: 'Digit3 KeyE KeyD KeyC', R: 'Digit8 KeyI KeyK Comma' },
-  index: { L: 'Digit4 Digit5 KeyR KeyT KeyF KeyG KeyV KeyB', R: 'Digit6 Digit7 KeyY KeyU KeyH KeyJ KeyN KeyM' },
+  index: {
+    L: 'Digit4 Digit5 KeyR KeyT KeyF KeyG KeyV KeyB',
+    R: 'Digit6 Digit7 KeyY KeyU KeyH KeyJ KeyN KeyM',
+  },
   thumb: { L: 'AltLeft', R: 'AltRight', B: 'Space' },
 };
 
 export const FINGER_COLORS = {
-  pinky: 0xff3b8d, ring: 0xff9a3c, middle: 0xb6ff3c, index: 0x22e6ff, thumb: 0xb78bff,
+  pinky: 0xff3b8d,
+  ring: 0xff9a3c,
+  middle: 0xb6ff3c,
+  index: 0x22e6ff,
+  thumb: 0xb78bff,
 };
 
 const fingerOf = {};
 for (const [finger, hands] of Object.entries(FINGERS)) {
-  for (const [hand, codes] of Object.entries(hands)) for (const c of codes.split(' ')) fingerOf[c] = { finger, hand };
+  for (const [hand, codes] of Object.entries(hands))
+    for (const c of codes.split(' ')) fingerOf[c] = { finger, hand };
 }
 
 /** Every key in board units. x,y is the top-left of the pitch cell, y grows downwards. */
 export const KEYS = ROWS.flatMap((row, r) => {
   let x = 0;
   return row.map(([code, label, w, shifted]) => {
-    const key = { code, label, shifted: shifted ?? null, row: r, x, y: r, w, h: 1, ...fingerOf[code] };
+    const key = {
+      code,
+      label,
+      shifted: shifted ?? null,
+      row: r,
+      x,
+      y: r,
+      w,
+      h: 1,
+      ...fingerOf[code],
+    };
     // Keys that can be typed into the level. The rest are inert, not mistakes.
     key.types = w === 1 || code === 'Backslash' || code === 'Space';
     // Enter and Tab are easy to hit by mistake, so they fire (and miss) too. Backspace and
@@ -71,12 +127,24 @@ export function computeLayout(width, height) {
   const rects = {};
   for (const k of KEYS) {
     const g = (CAP_GAP * u) / 2;
-    const r = { left: left + k.x * u + g, top: top + k.y * u + g, w: k.w * u - 2 * g, h: k.h * u - 2 * g };
+    const r = {
+      left: left + k.x * u + g,
+      top: top + k.y * u + g,
+      w: k.w * u - 2 * g,
+      h: k.h * u - 2 * g,
+    };
     r.cx = r.left + r.w / 2;
     r.cy = r.top + r.h / 2;
     rects[k.code] = r;
   }
-  return { width, height, u, board: { left, top, w: boardW, h: boardH }, vanish: { x: width / 2, y: height * VANISH_Y }, rects };
+  return {
+    width,
+    height,
+    u,
+    board: { left, top, w: boardW, h: boardH },
+    vanish: { x: width / 2, y: height * VANISH_Y },
+    rects,
+  };
 }
 
 // ---- world mapping -------------------------------------------------------
@@ -85,13 +153,19 @@ export const RANGE = 12; // shoot range: distance at which a ship is exactly as 
 export const SPACING = 1.62; // each ship further back is this much further away
 
 /** World size of one CSS px at depth d. */
-export const worldPerPx = (layout, d = RANGE) => (2 * d * Math.tan((FOV * Math.PI) / 360)) / layout.height;
+export const worldPerPx = (layout, d = RANGE) =>
+  (2 * d * Math.tan((FOV * Math.PI) / 360)) / layout.height;
 
 /** Where a key sits in camera space at shoot range. x and y stay fixed for the ship's whole flight. */
 export function keyInWorld(layout, code) {
   const k = worldPerPx(layout);
   const r = layout.rects[code];
-  return { x: (r.cx - layout.vanish.x) * k, y: (layout.vanish.y - r.cy) * k, w: r.w * k, h: r.h * k };
+  return {
+    x: (r.cx - layout.vanish.x) * k,
+    y: (layout.vanish.y - r.cy) * k,
+    w: r.w * k,
+    h: r.h * k,
+  };
 }
 
 /** Depth of a ship `ahead` places behind the one in shoot range. Fractional while the convoy advances. */
@@ -101,5 +175,9 @@ export const depthAt = (ahead) => RANGE * SPACING ** ahead;
 export function muzzle(layout, hand) {
   const d = 5;
   const k = worldPerPx(layout, d);
-  return { x: (hand === 'L' ? -1 : 1) * 0.465 * layout.width * k, y: (layout.vanish.y - 0.6 * layout.height) * k, z: -d };
+  return {
+    x: (hand === 'L' ? -1 : 1) * 0.465 * layout.width * k,
+    y: (layout.vanish.y - 0.6 * layout.height) * k,
+    z: -d,
+  };
 }

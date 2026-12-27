@@ -6,7 +6,10 @@ import { Pool } from './pool.js';
 // instance into a ring buffer, and the shaders work out the rest from its age.
 // The camera sits at the origin and never moves, so world space is view space.
 
-const BEAMS = 16, BURSTS = 48, SPARKS = 1400, SHARDS = 420;
+const BEAMS = 16,
+  BURSTS = 48,
+  SPARKS = 1400,
+  SHARDS = 420;
 
 // Screen-space line from a to b, `wide` world units across at each end.
 const LINE = /* glsl */ `
@@ -133,19 +136,62 @@ void main() {
 }`;
 
 export function createWeapons({ scene, layout: first }) {
-  let layout = first, now = 0, calm = false;
+  let layout = first,
+    now = 0,
+    calm = false;
   const uNow = { value: 0 };
   const uShip = { value: new THREE.Vector4(0, -99, 1, 1) }; // the ship a stray shot must pass behind: centre, half size
-  const mat = (vertexShader, fragmentShader, extra) => new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms: { uNow }, transparent: true,
-    depthWrite: false, depthTest: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, ...extra });
+  const mat = (vertexShader, fragmentShader, extra) =>
+    new THREE.ShaderMaterial({
+      vertexShader,
+      fragmentShader,
+      uniforms: { uNow },
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      ...extra,
+    });
   const quad = new THREE.PlaneGeometry(1, 1);
   const chip = new THREE.BoxGeometry(1, 1, 1);
 
-  const shards = new Pool(scene, chip, SHARDS, { aA: 3, aV: 3, aHue: 4, aLife: 4, aSpin: 4 },
-    mat(shardVert, shardFrag, { blending: THREE.NormalBlending, depthTest: true, depthWrite: true }), 14);
-  const bursts = new Pool(scene, quad, BURSTS, { aA: 3, aSize: 4, aHue: 4, aLife: 2 }, mat(burstVert, burstFrag), 15);
-  const sparks = new Pool(scene, quad, SPARKS, { aA: 3, aV: 3, aHue: 4, aLife: 4 }, mat(sparkVert, sparkFrag), 16);
-  const beams = new Pool(scene, quad, BEAMS, { aA: 3, aB: 3, aHue: 4, aLife: 4 }, mat(beamVert, beamFrag, { uniforms: { uNow, uShip } }), 17);
+  const shards = new Pool(
+    scene,
+    chip,
+    SHARDS,
+    { aA: 3, aV: 3, aHue: 4, aLife: 4, aSpin: 4 },
+    mat(shardVert, shardFrag, {
+      blending: THREE.NormalBlending,
+      depthTest: true,
+      depthWrite: true,
+    }),
+    14,
+  );
+  const bursts = new Pool(
+    scene,
+    quad,
+    BURSTS,
+    { aA: 3, aSize: 4, aHue: 4, aLife: 2 },
+    mat(burstVert, burstFrag),
+    15,
+  );
+  const sparks = new Pool(
+    scene,
+    quad,
+    SPARKS,
+    { aA: 3, aV: 3, aHue: 4, aLife: 4 },
+    mat(sparkVert, sparkFrag),
+    16,
+  );
+  const beams = new Pool(
+    scene,
+    quad,
+    BEAMS,
+    { aA: 3, aB: 3, aHue: 4, aLife: 4 },
+    mat(beamVert, beamFrag, { uniforms: { uNow, uShip } }),
+    17,
+  );
 
   const c = new THREE.Color();
   const DEAD = new THREE.Color(0.75, 0.13, 0.11);
@@ -174,7 +220,10 @@ export function createWeapons({ scene, layout: first }) {
   }
   function shard(x, y, z, vx, vy, vz, hue, life, size) {
     const i = shards.take(now + life);
-    const ax = rnd(), ay = rnd(), az = rnd(), l = Math.hypot(ax, ay, az) || 1;
+    const ax = rnd(),
+      ay = rnd(),
+      az = rnd(),
+      l = Math.hypot(ax, ay, az) || 1;
     shards.a.aA.setXYZ(i, x, y, z);
     shards.a.aV.setXYZ(i, vx, vy, vz);
     shards.a.aHue.setXYZW(i, hue.r, hue.g, hue.b, 1);
@@ -195,42 +244,98 @@ export function createWeapons({ scene, layout: first }) {
       const across = w / h;
       const pieces = Math.round((across > 3 ? 12 : 4 + 3 * heat) * (calm ? 0.5 : 1)); // splinters: the ship's own parts are thrown by the fleet
       for (let k = 0; k < pieces; k++) {
-        const ox = rnd(0.42), oy = rnd(0.42);
-        shard(x + ox * w, y + oy * h, z + rnd(0.3) * h, (ox * (across > 3 ? 7 : 11) + rnd(2)) * h * ease, (oy * 11 + rnd(2) + 1) * h * ease, rnd(5, 0) * h * ease,
-          c, rnd(life, 0.2), h * rnd(0.15, 0.07));
+        const ox = rnd(0.42),
+          oy = rnd(0.42);
+        shard(
+          x + ox * w,
+          y + oy * h,
+          z + rnd(0.3) * h,
+          (ox * (across > 3 ? 7 : 11) + rnd(2)) * h * ease,
+          (oy * 11 + rnd(2) + 1) * h * ease,
+          rnd(5, 0) * h * ease,
+          c,
+          rnd(life, 0.2),
+          h * rnd(0.15, 0.07),
+        );
       }
       const count = Math.round((across > 3 ? 54 : 16 + 20 * heat) * (calm ? 0.5 : 1));
       for (let k = 0; k < count; k++) {
-        const a = Math.random() * Math.PI * 2, v = h * rnd(17, 5) * ease;
-        spark(x + rnd(0.4) * w, y + rnd(0.3) * h, z, Math.cos(a) * v, Math.sin(a) * v, rnd(4) * h, c, 0.8, rnd(life, 0.16), h * 0.032);
+        const a = Math.random() * Math.PI * 2,
+          v = h * rnd(17, 5) * ease;
+        spark(
+          x + rnd(0.4) * w,
+          y + rnd(0.3) * h,
+          z,
+          Math.cos(a) * v,
+          Math.sin(a) * v,
+          rnd(4) * h,
+          c,
+          0.8,
+          rnd(life, 0.16),
+          h * 0.032,
+        );
       }
       // a few burning bits arc further out, trailing, thrown on by the shot
-      const from = muzzle(layout, hand), away = Math.hypot(x - from.x, y - from.y) || 1;
+      const from = muzzle(layout, hand),
+        away = Math.hypot(x - from.x, y - from.y) || 1;
       const bits = Math.round((across > 3 ? 14 : 5 + 5 * heat) * (calm ? 0.4 : 1));
       for (let k = 0; k < bits; k++) {
-        const a = Math.random() * Math.PI * 2, v = h * rnd(11, 5) * ease;
-        spark(x + rnd(0.4) * w, y + rnd(0.25) * h, z, Math.cos(a) * v + ((x - from.x) / away) * h * 5, Math.sin(a) * v + ((y - from.y) / away) * h * 5 + h * 2, -rnd(8, 1) * h, c, 0.55, rnd(0.75, 0.46), h * 0.045, 3.4);
+        const a = Math.random() * Math.PI * 2,
+          v = h * rnd(11, 5) * ease;
+        spark(
+          x + rnd(0.4) * w,
+          y + rnd(0.25) * h,
+          z,
+          Math.cos(a) * v + ((x - from.x) / away) * h * 5,
+          Math.sin(a) * v + ((y - from.y) / away) * h * 5 + h * 2,
+          -rnd(8, 1) * h,
+          c,
+          0.55,
+          rnd(0.75, 0.46),
+          h * 0.045,
+          3.4,
+        );
       }
     },
 
     /** ship: where the ship in shoot range is, as from keyInWorld, or null while none is. */
     dud({ x, y, h, hand, ship }) {
-      ship ? uShip.value.set(ship.x, ship.y, ship.w / 2, ship.h / 2) : uShip.value.set(0, -99, 1, 1);
+      ship
+        ? uShip.value.set(ship.x, ship.y, ship.w / 2, ship.h / 2)
+        : uShip.value.set(0, -99, 1, 1);
       // Two pieces: gun to the empty key, then on down that key's own lane, dying as it goes.
       const z = -RANGE;
       beam(muzzle(layout, hand), x, y, z, DEAD, 1, h * 0.34, 0.34);
       beam({ x, y, z }, x, y, z * 9, DEAD, 1, h * 0.34, 0.4, 0.04);
       burst(x, y, z, h, h, h * 0.18, 0, DEAD, 1, 0.3);
       c.setRGB(0.32, 0.3, 0.36);
-      for (let k = 0; k < (calm ? 4 : 9); k++) spark(x + rnd(0.1) * h, y + rnd(0.1) * h, z, rnd(2.4) * h, rnd(2.4, -1) * h, -rnd(26, 6), k % 3 ? c : DEAD, 0, rnd(0.5, 0.25), h * 0.028, 3);
+      for (let k = 0; k < (calm ? 4 : 9); k++)
+        spark(
+          x + rnd(0.1) * h,
+          y + rnd(0.1) * h,
+          z,
+          rnd(2.4) * h,
+          rnd(2.4, -1) * h,
+          -rnd(26, 6),
+          k % 3 ? c : DEAD,
+          0,
+          rnd(0.5, 0.25),
+          h * 0.028,
+          3,
+        );
     },
 
     update(dt, t, s) {
       calm = !!s?.calm;
       now += dt;
       uNow.value = now;
-      beams.flush(now); bursts.flush(now); sparks.flush(now); shards.flush(now);
+      beams.flush(now);
+      bursts.flush(now);
+      sparks.flush(now);
+      shards.flush(now);
     },
-    resize(next) { layout = next; },
+    resize(next) {
+      layout = next;
+    },
   };
 }

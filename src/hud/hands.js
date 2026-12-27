@@ -14,7 +14,10 @@ const THUMB_REST = [6.04, 4.42];
 const PAD = [0.07, 0.16]; // fingertips land a little off the middle of the cap, clear of the letter
 const LOW_PAD = -0.17; // the bottom row is set to the right, so there they land further left, clear of the next finger
 
-const cap = (code) => { const k = KEY[code]; return [k.x + k.w / 2 + (k.y === KEY.KeyZ.y ? LOW_PAD : PAD[0]), k.y + 0.5 + PAD[1]]; };
+const cap = (code) => {
+  const k = KEY[code];
+  return [k.x + k.w / 2 + (k.y === KEY.KeyZ.y ? LOW_PAD : PAD[0]), k.y + 0.5 + PAD[1]];
+};
 const flip = ([x, y]) => [2 * MID - x, y];
 
 /** Where a finger rests. */
@@ -40,16 +43,21 @@ export function handFor(seq, i, code) {
 }
 
 /** Where that finger's tip must be. A thumb stays on its own side of the space bar. */
-export const keyTip = (hand, finger, code) => (finger === 'thumb' ? restTip(hand, finger) : cap(code));
+export const keyTip = (hand, finger, code) =>
+  finger === 'thumb' ? restTip(hand, finger) : cap(code);
 
 /** Both hands' poses, moved by the convoy so that a tip lands exactly when its ship does. */
 export function createPose() {
-  const all = ['L', 'R'].flatMap((hand) => FINGERS.map((finger) => {
-    const tip = restTip(hand, finger);
-    return { hand, finger, tip: [...tip], from: [...tip], glow: 0, tap: 0 };
-  }));
+  const all = ['L', 'R'].flatMap((hand) =>
+    FINGERS.map((finger) => {
+      const tip = restTip(hand, finger);
+      return { hand, finger, tip: [...tip], from: [...tip], glow: 0, tap: 0 };
+    }),
+  );
   const find = ({ hand, finger }) => all.find((f) => f.hand === hand && f.finger === finger);
-  let active = null, job = null, begun = 0;
+  let active = null,
+    job = null,
+    begun = 0;
   return {
     all,
     /** job: { id, code, hand, finger } for the ship to be shot next, or null. nearness: 0 far, 1 in range. */
@@ -65,11 +73,13 @@ export function createPose() {
         f.tap = Math.max(0, f.tap - dt / 0.14);
         if (f === active) {
           const to = keyTip(f.hand, f.finger, job.code);
-          const t = Math.min(1, Math.max(0, (nearness - begun) / (1 - begun))), k = t * t * (3 - 2 * t);
+          const t = Math.min(1, Math.max(0, (nearness - begun) / (1 - begun))),
+            k = t * t * (3 - 2 * t);
           f.tip = f.from.map((v, i) => v + (to[i] - v) * k);
           f.glow = Math.max(f.glow, k); // consecutive work for one finger keeps it lit
         } else {
-          const home = restTip(f.hand, f.finger), k = 1 - Math.exp(-dt / 0.09);
+          const home = restTip(f.hand, f.finger),
+            k = 1 - Math.exp(-dt / 0.09);
           f.tip = f.tip.map((v, i) => v + (home[i] - v) * k);
           f.glow *= Math.exp(-dt / 0.11);
         }
@@ -206,25 +216,56 @@ export function createHands() {
   const sides = ['L', 'R'].map((hand) => {
     const fingers = pose.all.filter((f) => f.hand === hand);
     const uniforms = {
-      uOrigin: { value: new THREE.Vector2() }, uU: { value: 50 }, uBox: { value: new THREE.Vector4() }, uFloor: { value: 6 },
-      uWrist: { value: new THREE.Vector2() }, uShow: { value: 0 },
-      uJoint: { value: Array.from({ length: 20 }, () => new THREE.Vector2()) }, uLast: { value: FINGERS.map(() => new THREE.Vector2()) },
-      uR: { value: FINGERS.map((f) => new THREE.Vector4(...girth(f))) }, uGlow: { value: [0, 0, 0, 0, 0] },
-      uHue: { value: fingers.map((f) => { c.setHex(KEY[f.finger === 'thumb' ? 'Space' : HOME[hand][f.finger]].color, THREE.LinearSRGBColorSpace); return new THREE.Vector3(c.r, c.g, c.b); }) },
+      uOrigin: { value: new THREE.Vector2() },
+      uU: { value: 50 },
+      uBox: { value: new THREE.Vector4() },
+      uFloor: { value: 6 },
+      uWrist: { value: new THREE.Vector2() },
+      uShow: { value: 0 },
+      uJoint: { value: Array.from({ length: 20 }, () => new THREE.Vector2()) },
+      uLast: { value: FINGERS.map(() => new THREE.Vector2()) },
+      uR: { value: FINGERS.map((f) => new THREE.Vector4(...girth(f))) },
+      uGlow: { value: [0, 0, 0, 0, 0] },
+      uHue: {
+        value: fingers.map((f) => {
+          c.setHex(
+            KEY[f.finger === 'thumb' ? 'Space' : HOME[hand][f.finger]].color,
+            THREE.LinearSRGBColorSpace,
+          );
+          return new THREE.Vector3(c.r, c.g, c.b);
+        }),
+      },
     };
-    const mat = new THREE.ShaderMaterial({ vertexShader: vert, fragmentShader: frag, uniforms, transparent: true, depthTest: false, side: THREE.DoubleSide,
-      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: vert,
+      fragmentShader: frag,
+      uniforms,
+      transparent: true,
+      depthTest: false,
+      side: THREE.DoubleSide,
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
+    });
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
     mesh.frustumCulled = false;
     mesh.renderOrder = 5;
     group.add(mesh);
-    return { hand, fingers, rests: FINGERS.map((f) => restTip(hand, f)), u: uniforms, mesh, tuck: 0 };
+    return {
+      hand,
+      fingers,
+      rests: FINGERS.map((f) => restTip(hand, f)),
+      u: uniforms,
+      mesh,
+      tuck: 0,
+    };
   });
 
   let floor = 6;
   return {
     group,
-    tips: () => pose.all.map(({ hand, finger, tip, glow }) => ({ hand, finger, tip: [...tip], glow })),
+    tips: () =>
+      pose.all.map(({ hand, finger, tip, glow }) => ({ hand, finger, tip: [...tip], glow })),
     resize(layout) {
       floor = (layout.height - layout.board.top) / layout.u;
       for (const s of sides) {
@@ -241,32 +282,51 @@ export function createHands() {
         s.u.uShow.value = show;
         // The thumb drops back when the index comes down beside it (V, N, M), right out of sight for B,
         // and shifts over with the hand when it reaches inwards.
-        const side = s.hand === 'L' ? 1 : -1, index = s.fingers[3].tip, rest = s.rests[3];
+        const side = s.hand === 'L' ? 1 : -1,
+          index = s.fingers[3].tip,
+          rest = s.rests[3];
         const across = Math.max(0, (index[0] - rest[0]) * side);
         const aim = Math.max(0, index[1] - rest[1]) * (0.25 + 1.2 * Math.min(1, across / 1.5) ** 2);
         const tuck = (s.tuck += (aim - s.tuck) * (1 - Math.exp(-dt / 0.08))); // unhurried, so it never shoots back up
         // It also gives way to the other hand's index, which comes right over to it for B.
-        const [ox, oy] = sides[1 - n].fingers[3].tip, over = Math.min(1, Math.max(0, oy - rest[1]));
+        const [ox, oy] = sides[1 - n].fingers[3].tip,
+          over = Math.min(1, Math.max(0, oy - rest[1]));
         const yields = 0.55 * over * Math.max(0, (side > 0 ? 2 * MID - ox : ox) - 6.15);
         const tips = s.fingers.map((f) => {
-          const dip = 0.10 * Math.sin(Math.PI * f.tap); // the small pull of a key press
-          return f.finger === 'thumb' ? [f.tip[0] + side * (0.06 * Math.min(1, across) - 0.40 * yields - dip * 0.6), f.tip[1] + tuck + yields + dip * 0.6] : [f.tip[0], f.tip[1] + dip];
+          const dip = 0.1 * Math.sin(Math.PI * f.tap); // the small pull of a key press
+          return f.finger === 'thumb'
+            ? [
+                f.tip[0] + side * (0.06 * Math.min(1, across) - 0.4 * yields - dip * 0.6),
+                f.tip[1] + tuck + yields + dip * 0.6,
+              ]
+            : [f.tip[0], f.tip[1] + dip];
         });
         // a finger coming down to the bottom row comes down to the right too, so the one beside it moves over
-        const aside = [0, 0, 0, 0], next = side; // which way the finger to the right lies in FINGERS order
+        const aside = [0, 0, 0, 0],
+          next = side; // which way the finger to the right lies in FINGERS order
         for (let i = 0; i < 4; i++) {
-          const [x, y] = s.fingers[i].tip, home = s.rests[i];
-          const push = Math.min(1, Math.max(0, y - home[1])) * Math.min(1, Math.max(0, (x - home[0]) / 0.25));
+          const [x, y] = s.fingers[i].tip,
+            home = s.rests[i];
+          const push =
+            Math.min(1, Math.max(0, y - home[1])) * Math.min(1, Math.max(0, (x - home[0]) / 0.25));
           aside[i] -= 0.05 * push;
-          if (i + next >= 0 && i + next < 4) { tips[i + next][0] += 0.16 * push; aside[i + next] += 0.16 * push; }
-          if (i + 2 * next >= 0 && i + 2 * next < 4) { tips[i + 2 * next][0] += 0.06 * push; aside[i + 2 * next] += 0.10 * push; }
+          if (i + next >= 0 && i + next < 4) {
+            tips[i + next][0] += 0.16 * push;
+            aside[i + next] += 0.16 * push;
+          }
+          if (i + 2 * next >= 0 && i + 2 * next < 4) {
+            tips[i + 2 * next][0] += 0.06 * push;
+            aside[i + 2 * next] += 0.1 * push;
+          }
         }
         const { fingers, wrist } = solveHand(s.hand, tips, s.rests, aside);
         const box = [99, 99, -99];
         fingers.forEach(({ joints, last }, i) => {
           joints.forEach(([x, y], j) => {
             s.u.uJoint.value[i * 4 + j].set(x, y);
-            box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x);
+            box[0] = Math.min(box[0], x);
+            box[1] = Math.min(box[1], y);
+            box[2] = Math.max(box[2], x);
           });
           s.u.uLast.value[i].set(...last);
           s.u.uGlow.value[i] = s.fingers[i].glow;

@@ -5,13 +5,26 @@
 export const ASSISTS = ['keyboard', 'hands', 'colour'];
 
 // How failing power comes and goes: [share of the flicker, level]. Three dips, each a little worse.
-export const FLICKER = [[0, 1], [0.05, 0.3], [0.15, 1], [0.36, 0.88], [0.41, 0.14], [0.54, 0.72], [0.68, 0.55], [0.73, 0.05], [0.84, 0.34], [1, 0]];
+export const FLICKER = [
+  [0, 1],
+  [0.05, 0.3],
+  [0.15, 1],
+  [0.36, 0.88],
+  [0.41, 0.14],
+  [0.54, 0.72],
+  [0.68, 0.55],
+  [0.73, 0.05],
+  [0.84, 0.34],
+  [1, 0],
+];
 const FLASH_LIMIT = 1; // seconds: three dips in less than this could flash too fast to be safe, so it fades
 
 export function flickerAt(k) {
   if (k <= 0) return 1;
   if (k >= 1) return 0;
-  const n = FLICKER.findIndex(([t]) => t > k), [t0, a] = FLICKER[n - 1], [t1, b] = FLICKER[n];
+  const n = FLICKER.findIndex(([t]) => t > k),
+    [t0, a] = FLICKER[n - 1],
+    [t1, b] = FLICKER[n];
   return a + (b - a) * ((k - t0) / (t1 - t0));
 }
 
@@ -20,7 +33,8 @@ export function flickerAt(k) {
  * moves to the nearest word start, or stays put if the text's own start or end is nearer than any word.
  */
 export function cueIndex(seq, at) {
-  const n = seq.length, want = at * n;
+  const n = seq.length,
+    want = at * n;
   if (at === 0 || at === 1) return want;
   const off = (i) => Math.abs(i - want);
   let best = off(0) < off(n) ? 0 : n;
@@ -28,7 +42,11 @@ export function cueIndex(seq, at) {
   return best === 0 || best === n ? Math.min(n - 1, Math.max(1, Math.round(want))) : best;
 }
 
-const lerpHex = (a, b, k) => [16, 8, 0].reduce((out, s) => out | (Math.round(((a >> s) & 255) * (1 - k) + ((b >> s) & 255) * k) << s), 0);
+const lerpHex = (a, b, k) =>
+  [16, 8, 0].reduce(
+    (out, s) => out | (Math.round(((a >> s) & 255) * (1 - k) + ((b >> s) & 255) * k) << s),
+    0,
+  );
 
 /** plan: { keyboard, hands, colour }, each { at, flicker } or null to keep it all level. See level.js. */
 export function createAssists(plan = {}, seq, onCue = () => {}) {
@@ -37,21 +55,35 @@ export function createAssists(plan = {}, seq, onCue = () => {}) {
     if (!cue) return { name, from: Infinity };
     const { at, flicker = 1.2 } = cue;
     if (!(at >= 0 && at <= 1)) throw new Error(`assists.${name}.at must be from 0 to 1, not ${at}`);
-    if (!(flicker >= 0)) throw new Error(`assists.${name}.flicker must be a number of seconds, not ${flicker}`);
+    if (!(flicker >= 0))
+      throw new Error(`assists.${name}.flicker must be a number of seconds, not ${flicker}`);
     return { name, from: cueIndex(seq, at), flicker };
   });
   const grey = plan.colour?.grey ?? 0xaeb8c2;
   const self = {
     cues,
     /** Everything back as the level starts. A cue at 0 is off from the first frame. */
-    reset() { for (const c of cues) { c.t = c.from === 0 ? Infinity : null; self[c.name] = c.from === 0 ? 0 : 1; } },
+    reset() {
+      for (const c of cues) {
+        c.t = c.from === 0 ? Infinity : null;
+        self[c.name] = c.from === 0 ? 0 : 1;
+      }
+    },
     /** Everything on, whatever the level says: the results are a report, not a test. */
-    restore() { for (const c of cues) { c.t = null; self[c.name] = 1; } },
+    restore() {
+      for (const c of cues) {
+        c.t = null;
+        self[c.name] = 1;
+      }
+    },
     /** head: ships shot so far. calm: fade instead of flickering. */
     update(dt, head, calm = false) {
       const begun = [];
       for (const c of cues) {
-        if (c.t === null && head >= c.from && head < seq.length) { c.t = 0; begun.push(c); } else if (c.t !== null) c.t += dt;
+        if (c.t === null && head >= c.from && head < seq.length) {
+          c.t = 0;
+          begun.push(c);
+        } else if (c.t !== null) c.t += dt;
         if (c.t === null) continue;
         const k = c.flicker > 0 ? Math.min(1, c.t / c.flicker) : 1;
         self[c.name] = calm || c.flicker < FLASH_LIMIT ? 1 - k : flickerAt(k);
