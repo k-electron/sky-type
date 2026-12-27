@@ -8,9 +8,10 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { type Ascent, createAscent, LINGER, RESULTS_AT, SKIP_AFTER } from './ascent.ts';
+import { type Ascent, createAscent, RESULTS_AT } from './ascent.ts';
 import { type AssistName, type Assists, createAssists } from './assists.ts';
 import { createAudio } from './audio.ts';
+import { createFlow } from './flow.ts';
 import { fingerFor, handFor } from './hud/hands.ts';
 import { createKeyboardHud, type Heat } from './hud/keyboard.ts';
 import { createOverlay } from './hud/overlay.ts';
@@ -25,7 +26,7 @@ import {
   muzzle,
 } from './layout.ts';
 import { buildSequence, LEVEL, type Target } from './level.ts';
-import { type Phase, Run, type RunEvent } from './run.ts';
+import type { Phase, Run, RunEvent } from './run.ts';
 import { createCockpit } from './world/cockpit.ts';
 import { createEnvironment } from './world/environment.ts';
 import { createFireworks } from './world/fireworks.ts';
@@ -92,7 +93,7 @@ declare global {
   }
 }
 
-const stage = document.querySelector('#stage') as HTMLElement;
+const sheet = document.querySelector('#stage') as HTMLElement;
 const seq = buildSequence(LEVEL.lines);
 let layout = computeLayout(innerWidth, innerHeight);
 
@@ -133,13 +134,28 @@ const keyboard = await createKeyboardHud({
 });
 
 // ---- game ----
-let run: Run,
-  paused = false,
-  best = loadBest(),
+const flow = createFlow(seq, {
+  onRun: onEvent,
+  onNewRun: resetScene,
+  onLaunch() {
+    audio.unlock();
+    overlay.screen(flow.stage);
+    audio.start();
+  },
+  onPause() {
+    overlay.screen(flow.stage);
+    audio.pause();
+  },
+  onResume() {
+    (document.activeElement as HTMLElement | null)?.blur(); // or the next space would press a menu button
+    overlay.screen(flow.stage);
+    audio.resume();
+  },
+  onResults: showResults,
+});
+let best = loadBest(),
   shake = 0,
   lean = 0,
-  resultsUp = false,
-  resultsFor = 0,
   boot = 0,
   helpers = 1,
   speed = 0.3,
@@ -161,6 +177,7 @@ function loadBest(): Best | null {
 }
 
 function onEvent(...[type, e]: RunEvent) {
+  const { run } = flow;
   if (type === 'range') audio.range();
   if (type === 'kill') {
     const key = KEY[e.code] as Key;
@@ -202,8 +219,7 @@ function onEvent(...[type, e]: RunEvent) {
     audio.dud({ pan: hand === 'L' ? -0.6 : 0.6 });
   }
   if (type === 'done') {
-    resultsUp = false;
-    overlay.screen('ending'); // no panel yet: clear the text away and let the finale play
+    overlay.screen(flow.stage); // no panel yet: clear the text away and let the ending play
     ascent.reset(calm);
     fireworks.start();
     environment.celebrate();
@@ -211,11 +227,7 @@ function onEvent(...[type, e]: RunEvent) {
   }
 }
 
-/** The results stay a moment before Enter can leave them. */
-const canFlyAgain = () => resultsUp && resultsFor > LINGER;
-
-function newRun() {
-  run = new Run(seq, onEvent);
+function resetScene() {
   if (assists.keyboard < 1) boot = 0; // power comes back the way it first came on
   assists.reset();
   if (ascent.t > 0) {
@@ -224,30 +236,11 @@ function newRun() {
     environment.arrive();
   }
   keyboard.setHeat(null);
-  resultsUp = false;
   ghostAt = 0;
 }
 
-function launch() {
-  audio.unlock();
-  if (run.phase !== 'ready') newRun();
-  paused = false;
-  overlay.screen(null);
-  audio.start();
-  run.start();
-}
-
-function setPaused(p: boolean) {
-  if (!p) (document.activeElement as HTMLElement | null)?.blur(); // or the next space would press a menu button
-  if (p === paused || (p && (run.phase === 'ready' || resultsUp))) return;
-  paused = p;
-  overlay.screen(p ? 'pause' : run.phase === 'done' ? 'ending' : null);
-  p ? audio.pause() : audio.resume();
-}
-
 function showResults() {
-  resultsUp = true;
-  resultsFor = 0;
+  const { run } = flow;
   if (ascent.t < RESULTS_AT) {
     ascent.finish();
     fireworks.clear();
@@ -277,19 +270,16 @@ function showResults() {
       /* private mode: play on without a saved best */
     }
   }
-  overlay.screen('results');
+  overlay.screen(flow.stage);
 }
 
 const overlay = createOverlay(document.querySelector('#overlay') as HTMLElement, {
   level: LEVEL,
   on: {
-    start: launch,
-    again: launch,
-    resume: () => setPaused(false),
-    restart: () => {
-      newRun();
-      launch();
-    },
+    start: () => flow.launch(),
+    again: () => flow.launch(),
+    resume: () => flow.resume(),
+    restart: () => flow.launch(),
     mute: () => {
       audio.setMuted(!audio.muted);
       overlay.setting('mute', !audio.muted);
@@ -305,7 +295,7 @@ overlay.setting('mute', !audio.muted);
 
 addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return; // leave browser shortcuts alone
-  if (e.code === 'Tab' && (paused || run.phase === 'ready' || resultsUp)) return; // menus stay reachable
+  if (e.code === 'Tab' && flow.stage !== 'flying' && flow.stage !== 'ending') return; // menus stay reachable
   // the window and the document have no closest
   const onButton =
     (e.target as Partial<Element>).closest?.('button') &&
@@ -316,32 +306,11 @@ addEventListener('keydown', (e) => {
     return;
   } // on the way down, so no letter typed before the release is lost
   if (KEY[e.code]) e.preventDefault(); // space scrolls, ' and / open quick find
-  if (e.repeat) return;
-  if (e.code === 'Escape') {
-    setPaused(!paused);
-    return;
-  }
-  if (paused) {
-    if (e.code === 'Enter') setPaused(false);
-    return;
-  }
-  if (run.phase === 'ready') {
-    if (e.code === 'Space' || e.code === 'Enter') launch();
-    return;
-  }
-  if (run.phase === 'done') {
-    if (e.code === 'Enter') {
-      if (resultsUp) {
-        if (canFlyAgain()) launch();
-      } else if (ascent.t > SKIP_AFTER) showResults();
-    }
-    return;
-  }
-  run.press(e.code);
+  if (!e.repeat) flow.key(e.code);
 });
-addEventListener('blur', () => setPaused(true));
+addEventListener('blur', () => flow.pause());
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) setPaused(true);
+  if (document.hidden) flow.pause();
 });
 
 // ---- resolution ----
@@ -381,7 +350,7 @@ addEventListener('resize', resize);
   );
 })();
 for (const c of document.querySelectorAll('#stage canvas')) {
-  c.addEventListener('webglcontextlost', () => setPaused(true));
+  c.addEventListener('webglcontextlost', () => flow.pause());
   c.addEventListener('webglcontextrestored', () => {
     dirty = true;
   });
@@ -389,6 +358,7 @@ for (const c of document.querySelectorAll('#stage canvas')) {
 
 // ---- frame ----
 function convoy() {
+  const { run } = flow;
   const out: Ship[] = [];
   const from = Math.max(0, run.head);
   const to = Math.min(seq.length - 1, Math.floor(run.front) + LOOKAHEAD);
@@ -413,26 +383,24 @@ function convoy() {
 const timer = new THREE.Timer();
 timer.connect(document);
 let clock = 0;
-newRun();
 resize();
-overlay.screen('title');
+overlay.screen(flow.stage);
 // Build every shader now, not on the first shot.
 renderer.setRenderTarget(composer.renderTarget1);
 renderer.compile(scene, camera);
 renderer.setRenderTarget(null);
 
 function stepFrame(dt: number, wall = dt) {
+  const { run } = flow;
+  const paused = flow.stage === 'paused';
   if (!paused) {
     clock += dt;
-    run.update(dt, wall);
-    if (!resultsUp) assists.update(dt, run.head, calm);
+    flow.fly(dt, wall);
+    if (flow.stage !== 'results') assists.update(dt, run.head, calm);
     boot = Math.min(1, boot + dt / 1.1);
-    if (run.phase === 'done') {
-      ascent.update(dt);
-      if (resultsUp) resultsFor += dt;
-      if (ascent.t > RESULTS_AT && !resultsUp) showResults();
-    }
-    helpers = run.phase === 'done' && !resultsUp ? Math.max(0, helpers - dt / 0.4) : 1; // nothing but the view on the way up
+    if (run.phase === 'done') ascent.update(dt);
+    flow.update(dt); // after the ascent has moved, so the results find it where it now is
+    helpers = flow.stage === 'ending' ? Math.max(0, helpers - dt / 0.4) : 1; // nothing but the view on the way up
     const surge = run.phase === 'playing' && run.pending ? Math.min(1, run.speed / 40) : 0; // the city goes by faster while the convoy catches up
     const want =
       run.phase === 'ready'
@@ -446,7 +414,7 @@ function stepFrame(dt: number, wall = dt) {
     audio.update({ heat: run.heat, rhythm: run.rhythm, phase: run.phase });
     // Shake moves world and HUD as one sheet, so ships never slide off their keys.
     const k = calm ? 0 : shake * shake * 5 + (run.phase === 'done' ? ascent.thrust * 0.9 : 0);
-    stage.style.transform =
+    sheet.style.transform =
       k > 0.02 ? `translate3d(${Math.sin(clock * 71) * k}px,${Math.sin(clock * 93) * k}px,0)` : '';
   }
   if (!paused || dirty) {
@@ -495,7 +463,7 @@ function stepFrame(dt: number, wall = dt) {
 function frame() {
   timer.update();
   const raw = Math.max(timer.getDelta(), 0);
-  if (!paused && raw < 0.25) governResolution(raw); // before drawing: resizing clears the canvas
+  if (flow.stage !== 'paused' && raw < 0.25) governResolution(raw); // before drawing: resizing clears the canvas
   stepFrame(Math.min(raw, 0.1), raw);
 }
 
@@ -529,6 +497,7 @@ renderer.setAnimationLoop(frame);
 if (import.meta.env.DEV || import.meta.env.MODE === 'journeys') {
   // The ship in range and the key it should be filling, each [left, top, right, bottom] in CSS px.
   const docked = (): GameState['docked'] => {
+    const { run } = flow;
     const points = fleet.vertices(run.head).map((v) => v.project(camera));
     const xs = points.map((p) => ((p.x + 1) / 2) * layout.width);
     const ys = points.map((p) => ((1 - p.y) / 2) * layout.height);
@@ -538,16 +507,17 @@ if (import.meta.env.DEV || import.meta.env.MODE === 'journeys') {
       key: [key.left, key.top, key.left + key.w, key.top + key.h],
     };
   };
-  window.render_game_to_text = () =>
-    JSON.stringify({
+  window.render_game_to_text = () => {
+    const { run } = flow;
+    return JSON.stringify({
       phase: run.phase,
       index: run.head,
       inRange: run.inRange,
       duds: run.duds,
       streak: run.streak,
-      paused,
-      results: resultsUp,
-      canFlyAgain: canFlyAgain(),
+      paused: flow.stage === 'paused',
+      results: flow.stage === 'results',
+      canFlyAgain: flow.canFlyAgain,
       expected: run.expected?.code ?? null,
       time: run.time,
       flight: ascent.t, // seconds into the flight that follows the last shot
@@ -558,6 +528,7 @@ if (import.meta.env.DEV || import.meta.env.MODE === 'journeys') {
       layout: { width: layout.width, u: layout.u, board: layout.board },
       docked: run.inRange ? docked() : null,
     } satisfies GameState);
+  };
 }
 
 // The insides, for the tools run by hand against the dev server.
@@ -566,7 +537,7 @@ if (import.meta.env.DEV) {
     assists,
     ascent,
     get run() {
-      return run;
+      return flow.run;
     },
     get layout() {
       return layout;
