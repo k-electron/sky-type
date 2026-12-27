@@ -1,8 +1,33 @@
-import { KEY } from './layout.js';
+import { KEY } from './layout.ts';
+import type { Target } from './level.ts';
 
 // The rules, with no rendering and no clock of their own. `front` is a position in the
 // sequence: when front === head, that ship is in shoot range. front never passes head,
 // so two ships in range is impossible rather than merely avoided.
+
+export type Phase = 'ready' | 'intro' | 'playing' | 'done';
+export type Press = 'hit' | 'queued' | 'dud' | 'ignored';
+
+/** How one key has gone: seconds are summed over the `timed` hits that had one before them. */
+export interface KeyStat {
+  hits: number;
+  time: number;
+  timed: number;
+  duds: number;
+}
+
+export interface Kill extends Target {
+  streak: number;
+  last: boolean;
+}
+
+/** What the rules tell the game, as the arguments of one call. */
+export type RunEvent =
+  | [type: 'start']
+  | [type: 'dud', event: { code: string; expected: Target }]
+  | [type: 'range', event: Target]
+  | [type: 'kill', event: Kill]
+  | [type: 'done'];
 
 const INTRO_FROM = 7; // ships of approach before the first one arrives
 const INTRO_TIME = 2.4;
@@ -13,10 +38,29 @@ const CREEP = { most: 0.24, time: 1.1 }; // how far, in places, the queue edges 
 const ADVANCE = { min: 0.085, max: 0.36, ofRhythm: 0.6 };
 
 export class Run {
-  constructor(sequence, emit = () => {}) {
+  // `declare`: the constructor assigns these, and a plain field would define each as undefined first.
+  declare seq: Target[];
+  declare emit: (...event: RunEvent) => void;
+  declare phase: Phase;
+  declare head: number;
+  declare front: number;
+  declare speed: number;
+  declare creep: number;
+  declare pending: number;
+  declare time: number;
+  declare streak: number;
+  declare bestStreak: number;
+  declare duds: number;
+  declare rhythm: number;
+  declare lastPress: number | null;
+  declare perKey: Record<string, KeyStat>;
+  declare dudAt: Set<number>;
+  declare kills: number[];
+
+  constructor(sequence: Target[], emit: (...event: RunEvent) => void = () => {}) {
     this.seq = sequence;
     this.emit = emit;
-    this.phase = 'ready'; // ready | intro | playing | done
+    this.phase = 'ready';
     this.head = 0;
     this.front = -INTRO_FROM;
     this.speed = 0; // places a second the convoy is moving
@@ -28,7 +72,7 @@ export class Run {
     this.duds = 0;
     this.rhythm = 0.42; // smoothed seconds between correct presses
     this.lastPress = null;
-    this.perKey = {}; // code -> { hits, time, duds }
+    this.perKey = {}; // by key code
     this.dudAt = new Set(); // indices that needed more than one try
     this.kills = []; // time of each kill, used for pace
   }
@@ -43,10 +87,10 @@ export class Run {
     return this.phase === 'playing' && this.front === this.head;
   }
   /** How many places ship i is from shoot range. The rest keep closing in while the first one waits. */
-  ahead(i) {
+  ahead(i: number) {
     return i - this.front - (i > this.head ? this.creep : 0);
   }
-  get expected() {
+  get expected(): Target | null {
     return this.seq[this.head + this.pending] ?? null;
   }
   get progress() {
@@ -63,15 +107,15 @@ export class Run {
   get pace() {
     const k = this.kills,
       n = Math.min(3, k.length - 1);
-    return n > 0 ? (k.at(-1) - k.at(-1 - n)) / n : this.rhythm;
+    return n > 0 ? ((k.at(-1) as number) - (k.at(-1 - n) as number)) / n : this.rhythm;
   }
   /** 0..1, how deep into a clean fast streak the player is. Drives music and scenery. */
   get heat() {
     return Math.min(1, this.streak / 60);
   }
 
-  /** Returns 'hit' | 'queued' | 'dud' | 'ignored'. */
-  press(code) {
+  /** code: any KeyboardEvent.code, on the board or not. */
+  press(code: string): Press {
     const key = KEY[code];
     if (!key?.fires) return 'ignored';
     if (this.phase === 'intro') {
@@ -107,7 +151,7 @@ export class Run {
     return 'queued';
   }
 
-  stat(code) {
+  stat(code: string) {
     this.perKey[code] ??= { hits: 0, time: 0, timed: 0, duds: 0 };
     return this.perKey[code];
   }
@@ -133,7 +177,7 @@ export class Run {
    * Keys that really cost time, worst first. A key seen once or twice proves little, so each
    * average is pulled towards the typical one by two imaginary ordinary presses.
    */
-  slowKeys(most = 4) {
+  slowKeys(most = 4): string[] {
     const seen = Object.entries(this.perKey).filter(([, s]) => s.timed);
     if (!seen.length) return [];
     const means = seen.map(([, s]) => s.time / s.timed).sort((a, b) => a - b);
@@ -151,7 +195,7 @@ export class Run {
   }
 
   /** dt moves the ships and may be clamped after a stall; clock is the real time that passed. */
-  update(dt, clock = dt) {
+  update(dt: number, clock = dt) {
     if (this.phase === 'playing') {
       this.time += clock;
       if (this.inRange) this.creep += (CREEP.most - this.creep) * (1 - Math.exp(-dt / CREEP.time));
@@ -174,7 +218,7 @@ export class Run {
   }
 
   /** Nothing typed ahead: the next ship eases in at the player's own pace. Returns the time used. */
-  glide(dt) {
+  glide(dt: number) {
     const gap = this.head - this.front,
       intro = this.phase === 'intro';
     const [from, power, time] = intro ? [INTRO_FROM, 2.2, INTRO_TIME] : [1, 2, this.advanceTime()];
@@ -186,7 +230,7 @@ export class Run {
   }
 
   /** Keys are waiting: the convoy gathers speed, more the further behind it is, so no shot is ever long in coming. */
-  rush(dt) {
+  rush(dt: number) {
     const gap = this.head - this.front,
       behind = gap + this.pending - 1; // places to the last key typed
     const want = Math.min(RUSH.most, Math.max(RUSH.least, behind / RUSH.lag));

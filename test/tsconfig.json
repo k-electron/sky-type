@@ -1,0 +1,6 @@
+{
+  // The unit tests run in Node. They are a program of their own so that its globals stay out of src.
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "types": ["node"] },
+  "include": ["**/*.ts"]
+}

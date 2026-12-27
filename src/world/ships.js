@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RANGE, SPACING } from '../layout.js';
+import { RANGE, SPACING } from '../layout.ts';
 import { buildHulls } from './fx-hulls.js';
 
 const POOL = 12; // convoy shows 8; the rest covers same-frame turnover

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FOV, muzzle } from '../layout.js';
+import { FOV, muzzle } from '../layout.ts';
 
 // The pilot's side of the glass: one smooth dark shell around a visor-shaped window, and two
 // slim guns. Its outline is laid out in screen px and unprojected, so it closes around the HUD

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FOV } from '../layout.js';
+import { FOV } from '../layout.ts';
 import { CLIP, COMMON } from './env-glsl.js';
 
 // A canyon of smooth towers in night mist. The camera never moves: the city streams past it

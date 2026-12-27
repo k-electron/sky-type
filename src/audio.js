@@ -1,7 +1,7 @@
 // All sound is synthesized here. The score is D minor at 104 bpm. Shots take their pitch
 // from whatever chord is sounding, so typing plays a line over the music.
 
-import { FLICKER } from './assists.js';
+import { FLICKER } from './assists.ts';
 
 const MUTE_KEY = 'sky-type:muted';
 const BPM = 104;

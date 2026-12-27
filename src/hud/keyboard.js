@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { KEYS } from '../layout.js';
+import { KEYS } from '../layout.ts';
 import { createHands } from './hands.js';
 
 // The holographic keyboard. Drawn in its own canvas above the world at full pixel

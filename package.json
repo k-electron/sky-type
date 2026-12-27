@@ -11,13 +11,14 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "check": "pnpm lint && pnpm test && pnpm build && playwright test",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && playwright test",
     "test:browser": "pnpm build && playwright test",
     "test:headed": "pnpm build && playwright test --headed --workers=1",
     "test": "vitest run",
     "test:smoke": "pnpm build && SMOKE_ONLY=1 playwright test --project smoke",
     "lint": "biome check --error-on-warnings",
     "format": "biome check --write",
+    "typecheck": "tsc && tsc -p test",
     "prepare": "git config blame.ignoreRevsFile ':(optional).git-blame-ignore-revs'; git config core.hooksPath .githooks || true"
   },
   "dependencies": {
@@ -27,7 +28,10 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
     "playwright": "^1.66.1",
+    "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"
   }

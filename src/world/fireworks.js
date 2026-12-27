@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { FINGER_COLORS } from '../layout.js';
-import { Pool } from './pool.js';
+import { FINGER_COLORS } from '../layout.ts';
+import { Pool } from './pool.ts';
 
 // The fireworks at the end, hung in the sky ahead so that the ship flies through them. Everything is
 // in view space: a shell stays where it burst while the ship closes on it, by the distance travelled
