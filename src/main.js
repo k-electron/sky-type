@@ -443,8 +443,20 @@ function governResolution(raw) {
 }
 renderer.setAnimationLoop(frame);
 
-// The test hook: on in the dev server and in the journeys' `--mode journeys` build, and in no other.
+// The state of the game, for the browser journeys and tools. On in the dev server and in the
+// journeys' `--mode journeys` build, and in no other.
 if (import.meta.env.DEV || import.meta.env.MODE === 'journeys') {
+  // The ship in range and the key it should be filling, each [left, top, right, bottom] in CSS px.
+  const docked = () => {
+    const points = fleet.vertices(run.head).map((v) => v.project(camera));
+    const xs = points.map((p) => ((p.x + 1) / 2) * layout.width);
+    const ys = points.map((p) => ((1 - p.y) / 2) * layout.height);
+    const key = layout.rects[seq[run.head].code];
+    return {
+      ship: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
+      key: [key.left, key.top, key.left + key.w, key.top + key.h],
+    };
+  };
   window.render_game_to_text = () =>
     JSON.stringify({
       phase: run.phase,
@@ -456,7 +468,17 @@ if (import.meta.env.DEV || import.meta.env.MODE === 'journeys') {
       results: resultsUp,
       canFlyAgain: resultsUp && resultsFor > LINGER,
       expected: run.expected?.code ?? null,
+      text: seq.map((s) => s.char).join(''),
+      assists: { keyboard: assists.keyboard, hands: assists.hands, colour: assists.colour },
+      // each ship's finger colour, and the colour it is drawn in
+      ships: convoy().map(({ color, shown }) => ({ color, shown })),
+      layout: { width: layout.width, u: layout.u },
+      docked: run.inRange ? docked() : null,
     });
+}
+
+// The insides, for the tools run by hand against the dev server.
+if (import.meta.env.DEV) {
   window.__sky = {
     assists,
     ascent,
