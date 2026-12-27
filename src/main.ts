@@ -8,31 +8,96 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { createAscent, LINGER, RESULTS_AT, SKIP_AFTER } from './ascent.ts';
-import { createAssists } from './assists.ts';
-import { createAudio } from './audio.js';
-import { fingerFor, handFor } from './hud/hands.js';
-import { createKeyboardHud } from './hud/keyboard.js';
-import { createOverlay } from './hud/overlay.js';
-import { computeLayout, depthAt, FOV, KEY, keyInWorld, muzzle } from './layout.ts';
-import { buildSequence, LEVEL } from './level.ts';
-import { Run } from './run.ts';
+import { type Ascent, createAscent, LINGER, RESULTS_AT, SKIP_AFTER } from './ascent.ts';
+import { type AssistName, type Assists, createAssists } from './assists.ts';
+import { createAudio } from './audio.ts';
+import { fingerFor, handFor } from './hud/hands.ts';
+import { createKeyboardHud, type Heat } from './hud/keyboard.ts';
+import { createOverlay } from './hud/overlay.ts';
+import {
+  computeLayout,
+  depthAt,
+  FOV,
+  KEY,
+  type Key,
+  keyInWorld,
+  type Layout,
+  muzzle,
+} from './layout.ts';
+import { buildSequence, LEVEL, type Target } from './level.ts';
+import { type Phase, Run, type RunEvent } from './run.ts';
 import { createCockpit } from './world/cockpit.ts';
 import { createEnvironment } from './world/environment.ts';
 import { createFireworks } from './world/fireworks.ts';
 import { createFleet } from './world/ships.ts';
+import type { FrameState, Ship } from './world/types.ts';
 import { createWeapons } from './world/weapons.ts';
 
 const LOOKAHEAD = 7; // ships visible behind the one in range
 const BEST_KEY = 'sky-type:last-light:best';
 
-const stage = document.querySelector('#stage');
+/** The best flight so far, as stored. `kills` is when each ship was shot. */
+interface Best {
+  wpm: number;
+  accuracy: number;
+  kills: number[];
+}
+
+/** The state of the game, as `render_game_to_text` writes it out. */
+interface GameState {
+  phase: Phase;
+  index: number;
+  inRange: boolean;
+  duds: number;
+  streak: number;
+  paused: boolean;
+  results: boolean;
+  canFlyAgain: boolean;
+  expected: string | null;
+  time: number;
+  flight: number;
+  text: string;
+  assists: Record<AssistName, number>;
+  ships: Pick<Ship, 'color' | 'shown'>[];
+  layout: Pick<Layout, 'width' | 'u' | 'board'>;
+  docked: { ship: Box; key: Box } | null;
+}
+type Box = [left: number, top: number, right: number, bottom: number];
+
+/** The insides, on `__sky` in the dev server. */
+interface Insides {
+  assists: Assists;
+  ascent: Ascent;
+  readonly run: Run;
+  readonly layout: Layout;
+  readonly scale: number;
+  camera: THREE.PerspectiveCamera;
+  scene: THREE.Scene;
+  renderer: THREE.WebGLRenderer;
+  fleet: ReturnType<typeof createFleet>;
+  hands: Awaited<ReturnType<typeof createKeyboardHud>>['hands'];
+  weapons: ReturnType<typeof createWeapons>;
+  seq: Target[];
+  convoy(): Ship[];
+  stepFrame(dt: number, wall?: number): void;
+  redraw(): void;
+  THREE: typeof THREE;
+}
+
+declare global {
+  interface Window {
+    render_game_to_text?: () => string;
+    __sky?: Insides;
+  }
+}
+
+const stage = document.querySelector('#stage') as HTMLElement;
 const seq = buildSequence(LEVEL.lines);
 let layout = computeLayout(innerWidth, innerHeight);
 
 // ---- renderer ----
 const renderer = new THREE.WebGLRenderer({
-  canvas: document.querySelector('#world'),
+  canvas: document.querySelector('#world') as HTMLCanvasElement,
   antialias: false,
   powerPreference: 'high-performance',
 });
@@ -62,10 +127,12 @@ const assists = createAssists(LEVEL.assists, seq, (cues) =>
     deep: cues.some((c) => c.name !== 'colour'),
   }),
 );
-const keyboard = await createKeyboardHud({ canvas: document.querySelector('#hud') });
+const keyboard = await createKeyboardHud({
+  canvas: document.querySelector('#hud') as HTMLCanvasElement,
+});
 
 // ---- game ----
-let run,
+let run: Run,
   paused = false,
   best = loadBest(),
   shake = 0,
@@ -79,19 +146,20 @@ let run,
   handsShown = 0;
 let calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-function loadBest() {
+function loadBest(): Best | null {
   try {
-    const b = JSON.parse(localStorage.getItem(BEST_KEY));
+    // Nothing stored parses as null. The line after is all that vouches for what was.
+    const b = JSON.parse(localStorage.getItem(BEST_KEY) as string) as Best;
     return Number.isFinite(b?.wpm) && b.kills?.length === seq.length ? b : null;
   } catch {
     return null;
   }
 }
 
-function onEvent(type, e) {
+function onEvent(...[type, e]: RunEvent) {
   if (type === 'range') audio.range();
   if (type === 'kill') {
-    const key = KEY[e.code];
+    const key = KEY[e.code] as Key;
     const p = keyInWorld(layout, e.code);
     const hand = handFor(seq, e.i, e.code);
     const endsWord = e.code === 'Space',
@@ -165,8 +233,8 @@ function launch() {
   run.start();
 }
 
-function setPaused(p) {
-  if (!p) document.activeElement?.blur(); // or the next space would press a menu button
+function setPaused(p: boolean) {
+  if (!p) (document.activeElement as HTMLElement | null)?.blur(); // or the next space would press a menu button
   if (p === paused || (p && (run.phase === 'ready' || resultsUp))) return;
   paused = p;
   overlay.screen(p ? 'pause' : run.phase === 'done' ? 'ending' : null);
@@ -186,7 +254,9 @@ function showResults() {
   assists.restore(); // the keyboard is where the slow keys are shown
   const wpm = run.wpm;
   const slow = run.slowKeys();
-  const heat = Object.fromEntries(Object.keys(KEY).map((c) => [c, [0x4a5878, 0.02]])); // keys the level never used
+  const heat: Heat = Object.fromEntries(
+    Object.keys(KEY).map((c): [string, Heat[string]] => [c, [0x4a5878, 0.02]]), // keys the level never used
+  );
   for (const code of Object.keys(run.perKey)) heat[code] = [0xb4c2ce, 0.16];
   slow.forEach((code, i) => {
     heat[code] = [0xff4030, 1 - i * 0.15];
@@ -206,7 +276,7 @@ function showResults() {
   overlay.screen('results');
 }
 
-const overlay = createOverlay(document.querySelector('#overlay'), {
+const overlay = createOverlay(document.querySelector('#overlay') as HTMLElement, {
   level: LEVEL,
   on: {
     start: launch,
@@ -232,10 +302,11 @@ overlay.setting('mute', !audio.muted);
 addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return; // leave browser shortcuts alone
   if (e.code === 'Tab' && (paused || run.phase === 'ready' || resultsUp)) return; // menus stay reachable
-  const onButton = e.target.closest?.('button') && (e.code === 'Enter' || e.code === 'Space');
+  const onButton =
+    (e.target as Element).closest?.('button') && (e.code === 'Enter' || e.code === 'Space');
   if (onButton) {
     e.preventDefault();
-    if (!e.repeat) e.target.closest('button').click();
+    if (!e.repeat) ((e.target as Element).closest('button') as HTMLButtonElement).click();
     return;
   } // on the way down, so no letter typed before the release is lost
   if (KEY[e.code]) e.preventDefault(); // space scrolls, ' and / open quick find
@@ -312,7 +383,7 @@ for (const c of document.querySelectorAll('#stage canvas')) {
 
 // ---- frame ----
 function convoy() {
-  const out = [];
+  const out: Ship[] = [];
   const from = Math.max(0, run.head);
   const to = Math.min(seq.length - 1, Math.floor(run.front) + LOOKAHEAD);
   for (let i = from; i <= to; i++) {
@@ -325,8 +396,8 @@ function convoy() {
       ahead,
       depth: depthAt(ahead),
       ...keyInWorld(layout, s.code),
-      color: KEY[s.code].color,
-      shown: assists.paint(KEY[s.code].color),
+      color: (KEY[s.code] as Key).color,
+      shown: assists.paint((KEY[s.code] as Key).color),
       inRange: run.inRange && i === run.head,
     });
   }
@@ -344,7 +415,7 @@ renderer.setRenderTarget(composer.renderTarget1);
 renderer.compile(scene, camera);
 renderer.setRenderTarget(null);
 
-function stepFrame(dt, wall = dt) {
+function stepFrame(dt: number, wall = dt) {
   if (!paused) {
     clock += dt;
     run.update(dt, wall);
@@ -374,7 +445,7 @@ function stepFrame(dt, wall = dt) {
   }
   if (!paused || dirty) {
     const step = paused ? 0 : dt;
-    const s = {
+    const s: FrameState = {
       speed,
       heat: run.heat,
       lean,
@@ -411,7 +482,7 @@ function stepFrame(dt, wall = dt) {
     power: assists.keyboard * helpers,
   });
   const racing = best && (run.phase === 'playing' || run.phase === 'done');
-  while (racing && best.kills[ghostAt] <= run.time) ghostAt++;
+  while (racing && (best as Best).kills[ghostAt] <= run.time) ghostAt++;
   overlay.update(run, racing ? ghostAt : null, assists.paint);
 }
 
@@ -425,8 +496,9 @@ function frame() {
 // Trade resolution for frame rate, but only where that works. Step down while frames are slow;
 // if even the floor is slow, the pixels were not the cost, so go back to the sharpest
 // setting that was about as fast.
-const pace = { sum: 0, n: 0, tried: [], settled: false };
-function governResolution(raw) {
+type Try = { factor: number; mean: number };
+const pace = { sum: 0, n: 0, tried: [] as Try[], settled: false };
+function governResolution(raw: number) {
   if (pace.settled) return;
   pace.sum += raw;
   if (++pace.n < 90) return;
@@ -439,7 +511,7 @@ function governResolution(raw) {
   pace.tried.push({ factor, mean });
   if (factor > 0.5) factor = Math.max(0.5, factor * 0.8);
   else {
-    factor = pace.tried.find((t) => t.mean <= mean * 1.1).factor;
+    factor = (pace.tried.find((t) => t.mean <= mean * 1.1) as Try).factor;
     pace.settled = true;
   }
   resize();
@@ -450,7 +522,7 @@ renderer.setAnimationLoop(frame);
 // journeys' `--mode journeys` build, and in no other.
 if (import.meta.env.DEV || import.meta.env.MODE === 'journeys') {
   // The ship in range and the key it should be filling, each [left, top, right, bottom] in CSS px.
-  const docked = () => {
+  const docked = (): GameState['docked'] => {
     const points = fleet.vertices(run.head).map((v) => v.project(camera));
     const xs = points.map((p) => ((p.x + 1) / 2) * layout.width);
     const ys = points.map((p) => ((1 - p.y) / 2) * layout.height);
@@ -479,7 +551,7 @@ if (import.meta.env.DEV || import.meta.env.MODE === 'journeys') {
       ships: convoy().map(({ color, shown }) => ({ color, shown })),
       layout: { width: layout.width, u: layout.u, board: layout.board },
       docked: run.inRange ? docked() : null,
-    });
+    } satisfies GameState);
 }
 
 // The insides, for the tools run by hand against the dev server.

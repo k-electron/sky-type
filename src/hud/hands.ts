@@ -1,67 +1,97 @@
 import * as THREE from 'three';
-import { KEY } from '../layout.ts';
-import { FINGERS, girth, MID, solveHand } from './hand-rig.js';
+import { type FingerName, type Hand, KEY, type Key, type Layout } from '../layout.ts';
+import type { Target } from '../level.ts';
+import { FINGERS, girth, MID, type Point, solveHand } from './hand-rig.ts';
+
+export interface FingerId {
+  hand: Hand;
+  finger: FingerName;
+}
+
+/** The key one finger has to press next: `id` changes when the ship does. */
+export interface Job extends FingerId {
+  id: number;
+  code: string;
+}
+
+/** A finger as it is posed now. */
+export interface Finger extends FingerId {
+  tip: Point;
+  /** Where its tip was when it set off. */
+  from: Point;
+  glow: number;
+  /** What is left of the pull of a key press, from 1 to 0. */
+  tap: number;
+}
+
+/** What the hands are asked to show: see `update`. */
+export interface HandsFrame {
+  job?: Job | null;
+  nearness?: number;
+  show?: number;
+}
 
 // A pair of hands resting on the keyboard, seen from above: a hairline outline, and a breath of
 // the finger's colour on the one finger that has work to do. Everything is in board units (1 = one
-// key pitch) so it fits any screen. Only the fingertips are aimed; hand-rig.js finds the joints.
+// key pitch) so it fits any screen. Only the fingertips are aimed; hand-rig.ts finds the joints.
 
-const HOME = {
+const HOME: Record<Hand, Record<Exclude<FingerName, 'thumb'>, string>> = {
   L: { pinky: 'KeyA', ring: 'KeyS', middle: 'KeyD', index: 'KeyF' },
   R: { pinky: 'Semicolon', ring: 'KeyL', middle: 'KeyK', index: 'KeyJ' },
 };
-const THUMB_REST = [6.04, 4.42];
-const PAD = [0.07, 0.16]; // fingertips land a little off the middle of the cap, clear of the letter
+const THUMB_REST: Point = [6.04, 4.42];
+const PAD: Point = [0.07, 0.16]; // fingertips land a little off the middle of the cap, clear of the letter
 const LOW_PAD = -0.17; // the bottom row is set to the right, so there they land further left, clear of the next finger
 
-const cap = (code) => {
-  const k = KEY[code];
-  return [k.x + k.w / 2 + (k.y === KEY.KeyZ.y ? LOW_PAD : PAD[0]), k.y + 0.5 + PAD[1]];
+const cap = (code: string): Point => {
+  const k = KEY[code] as Key;
+  return [k.x + k.w / 2 + (k.y === (KEY.KeyZ as Key).y ? LOW_PAD : PAD[0]), k.y + 0.5 + PAD[1]];
 };
-const flip = ([x, y]) => [2 * MID - x, y];
+const flip = ([x, y]: Point): Point => [2 * MID - x, y];
 
 /** Where a finger rests. */
-export function restTip(hand, finger) {
+export function restTip(hand: Hand, finger: FingerName) {
   if (finger === 'thumb') return hand === 'L' ? THUMB_REST : flip(THUMB_REST);
   return cap(HOME[hand][finger]);
 }
 
 /** Which finger types seq[i]. A space goes to the thumb of the hand that did not type the letter before it. */
-export function fingerFor(seq, i) {
-  const key = KEY[seq[i].code];
+export function fingerFor(seq: Target[], i: number): FingerId {
+  const key = KEY[seq[i].code] as Key;
   if (key.hand !== 'B') return { hand: key.hand, finger: key.finger };
-  const before = i > 0 ? KEY[seq[i - 1].code].hand : 'L';
+  const before = i > 0 ? (KEY[seq[i - 1].code] as Key).hand : 'L';
   return { hand: before === 'L' ? 'R' : 'L', finger: 'thumb' };
 }
 
 /** The hand that presses `code` while ship i is waited for, right key or wrong: the gun on that side fires. */
-export function handFor(seq, i, code) {
-  if (KEY[code].hand !== 'B') return KEY[code].hand;
+export function handFor(seq: Target[], i: number, code: string): Hand {
+  if ((KEY[code] as Key).hand !== 'B') return (KEY[code] as Key).hand as Hand;
   let last = i - 1; // the letter typed before; a second space comes from the same thumb
   while (last >= 0 && seq[last].code === 'Space') last--;
-  return last >= 0 && KEY[seq[last].code].hand === 'R' ? 'L' : 'R';
+  return last >= 0 && (KEY[seq[last].code] as Key).hand === 'R' ? 'L' : 'R';
 }
 
 /** Where that finger's tip must be. A thumb stays on its own side of the space bar. */
-export const keyTip = (hand, finger, code) =>
+export const keyTip = (hand: Hand, finger: FingerName, code: string) =>
   finger === 'thumb' ? restTip(hand, finger) : cap(code);
 
 /** Both hands' poses, moved by the convoy so that a tip lands exactly when its ship does. */
 export function createPose() {
-  const all = ['L', 'R'].flatMap((hand) =>
-    FINGERS.map((finger) => {
+  const all = (['L', 'R'] as const).flatMap((hand) =>
+    FINGERS.map((finger): Finger => {
       const tip = restTip(hand, finger);
       return { hand, finger, tip: [...tip], from: [...tip], glow: 0, tap: 0 };
     }),
   );
-  const find = ({ hand, finger }) => all.find((f) => f.hand === hand && f.finger === finger);
-  let active = null,
-    job = null,
+  const find = ({ hand, finger }: FingerId) =>
+    all.find((f) => f.hand === hand && f.finger === finger) as Finger;
+  let active: Finger | null = null,
+    job: Job | null = null,
     begun = 0;
   return {
     all,
     /** job: { id, code, hand, finger } for the ship to be shot next, or null. nearness: 0 far, 1 in range. */
-    update(dt, next, nearness) {
+    update(dt: number, next: Job | null, nearness: number) {
       if (next?.id !== job?.id) {
         if (active) active.tap = 1; // it just pressed
         job = next;
@@ -72,15 +102,15 @@ export function createPose() {
       for (const f of all) {
         f.tap = Math.max(0, f.tap - dt / 0.14);
         if (f === active) {
-          const to = keyTip(f.hand, f.finger, job.code);
+          const to = keyTip(f.hand, f.finger, (job as Job).code);
           const t = Math.min(1, Math.max(0, (nearness - begun) / (1 - begun))),
             k = t * t * (3 - 2 * t);
-          f.tip = f.from.map((v, i) => v + (to[i] - v) * k);
+          f.tip = f.from.map((v, i) => v + (to[i] - v) * k) as Point;
           f.glow = Math.max(f.glow, k); // consecutive work for one finger keeps it lit
         } else {
           const home = restTip(f.hand, f.finger),
             k = 1 - Math.exp(-dt / 0.09);
-          f.tip = f.tip.map((v, i) => v + (home[i] - v) * k);
+          f.tip = f.tip.map((v, i) => v + (home[i] - v) * k) as Point;
           f.glow *= Math.exp(-dt / 0.11);
         }
       }
@@ -213,7 +243,7 @@ export function createHands() {
   const pose = createPose();
   const group = new THREE.Group();
   const c = new THREE.Color();
-  const sides = ['L', 'R'].map((hand) => {
+  const sides = (['L', 'R'] as const).map((hand) => {
     const fingers = pose.all.filter((f) => f.hand === hand);
     const uniforms = {
       uOrigin: { value: new THREE.Vector2() },
@@ -229,7 +259,7 @@ export function createHands() {
       uHue: {
         value: fingers.map((f) => {
           c.setHex(
-            KEY[f.finger === 'thumb' ? 'Space' : HOME[hand][f.finger]].color,
+            (KEY[f.finger === 'thumb' ? 'Space' : HOME[hand][f.finger]] as Key).color,
             THREE.LinearSRGBColorSpace,
           );
           return new THREE.Vector3(c.r, c.g, c.b);
@@ -266,7 +296,7 @@ export function createHands() {
     group,
     tips: () =>
       pose.all.map(({ hand, finger, tip, glow }) => ({ hand, finger, tip: [...tip], glow })),
-    resize(layout) {
+    resize(layout: Layout) {
       floor = (layout.height - layout.board.top) / layout.u;
       for (const s of sides) {
         s.u.uOrigin.value.set(layout.board.left, layout.board.top);
@@ -275,7 +305,7 @@ export function createHands() {
       }
     },
     /** job and nearness as in createPose. show: how visible the hands are, 0 to 1. */
-    update(dt, { job = null, nearness = 0, show = 1 }) {
+    update(dt: number, { job = null, nearness = 0, show = 1 }: HandsFrame) {
       pose.update(dt, job, nearness);
       sides.forEach((s, n) => {
         s.mesh.visible = show > 0.004;
@@ -293,7 +323,7 @@ export function createHands() {
         const [ox, oy] = sides[1 - n].fingers[3].tip,
           over = Math.min(1, Math.max(0, oy - rest[1]));
         const yields = 0.55 * over * Math.max(0, (side > 0 ? 2 * MID - ox : ox) - 6.15);
-        const tips = s.fingers.map((f) => {
+        const tips = s.fingers.map((f): Point => {
           const dip = 0.1 * Math.sin(Math.PI * f.tap); // the small pull of a key press
           return f.finger === 'thumb'
             ? [

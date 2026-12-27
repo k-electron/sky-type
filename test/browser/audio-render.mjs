@@ -12,7 +12,7 @@ const ok = (name, pass, detail) => {
 
 const render = (opts) =>
   page.evaluate(async (o) => {
-    const { createAudio } = await import('/src/audio.js');
+    const { createAudio } = await import('/src/audio.ts');
     const sr = 44100,
       q = 128 / sr,
       dt = 18 * q; // about 52 ms, like a slow frame
