@@ -443,7 +443,8 @@ function governResolution(raw) {
 }
 renderer.setAnimationLoop(frame);
 
-if (import.meta.env.DEV) {
+// The test hook: on in the dev server and in the journeys' `--mode journeys` build, and in no other.
+if (import.meta.env.DEV || import.meta.env.MODE === 'journeys') {
   window.render_game_to_text = () =>
     JSON.stringify({
       phase: run.phase,
@@ -453,6 +454,7 @@ if (import.meta.env.DEV) {
       streak: run.streak,
       paused,
       results: resultsUp,
+      canFlyAgain: resultsUp && resultsFor > LINGER,
       expected: run.expected?.code ?? null,
     });
   window.__sky = {
