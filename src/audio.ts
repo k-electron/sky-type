@@ -3,6 +3,7 @@
 
 import { FLICKER } from './assists.ts';
 import type { Phase } from './run.ts';
+import type { Burst } from './world/fireworks.ts';
 
 type Layer = 'pad' | 'bass' | 'kick' | 'arp' | 'snare' | 'hats';
 
@@ -73,7 +74,7 @@ export interface GameAudio {
   dud(shot?: { pan?: number }): void;
   fail(power?: { seconds?: number; deep?: boolean }): void;
   land(): void;
-  pop(burst?: { pan?: number; size?: number }): void;
+  pop(burst?: Partial<Burst>): void;
   finale(): void;
   pause(): void;
   resume(): void;
@@ -547,8 +548,7 @@ export function createAudio({
     start() {
       if (!ctx) return;
       if (session) closeSession(session, 0.25);
-      for (const n of ending)
-        n.gain.setTargetAtTime(0, (ctx as BaseAudioContext).currentTime, 0.08);
+      for (const n of ending) n.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
       ending = [];
       heat = 0;
       lastHit = -9;

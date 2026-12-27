@@ -42,6 +42,9 @@ export interface FrameState {
   ascent: Ascent;
 }
 
+/** One uniform, by the value it holds. */
+export type Value<T = number> = THREE.IUniform<T>;
+
 /** A shader material whose uniforms are known by name: three's own type takes any name and value. */
 export interface ShaderOf<U extends Record<string, THREE.IUniform>> extends THREE.ShaderMaterial {
   uniforms: U;

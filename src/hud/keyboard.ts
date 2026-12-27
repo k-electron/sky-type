@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import { KEYS, type Layout } from '../layout.ts';
-import type { ShaderOf } from '../world/types.ts';
+import type { ShaderOf, Value } from '../world/types.ts';
 import { createHands, type HandsFrame } from './hands.ts';
 
-type Value<T = number> = THREE.IUniform<T>;
 type KeyUniforms = {
   uAtlas: Value<THREE.CanvasTexture | null>;
   uTime: Value;
@@ -14,7 +13,7 @@ type KeyUniforms = {
 };
 
 /** How keys are marked on the results: by key code, a colour and its strength from 0 to 1. */
-export type Heat = Record<string, [color: number, strength: number]>;
+export type Heat = Record<string, [color: number, strength: number] | undefined>;
 
 /** What the keyboard is asked to show: see `update`. */
 export interface KeyboardFrame {
@@ -170,7 +169,7 @@ export async function createKeyboardHud({ canvas }: { canvas: HTMLCanvasElement 
   scene.add(hands.group);
 
   const live = KEYS.map(() => ({ press: 0, target: 0, near: 0, err: 0 }));
-  const index: Record<string, number> = Object.fromEntries(
+  const index: Record<string, number | undefined> = Object.fromEntries(
     KEYS.map((k, i): [string, number] => [k.code, i]),
   );
 
@@ -266,11 +265,12 @@ export async function createKeyboardHud({ canvas }: { canvas: HTMLCanvasElement 
       hands.resize(layout);
     },
     press(code: string) {
-      const l = live[index[code]];
+      // a code off the board has no index, and so no key
+      const l = live[index[code] as number] as (typeof live)[number] | undefined;
       if (l) l.press = 1;
     },
     wrong(code: string) {
-      const l = live[index[code]];
+      const l = live[index[code] as number] as (typeof live)[number] | undefined;
       if (l) l.err = 1;
     },
     /** map of code -> [cssColorHex, strength 0..1], or null to clear */

@@ -1,13 +1,11 @@
 import * as THREE from 'three';
 import { RANGE, SPACING } from '../layout.ts';
 import { buildHulls, type HullShapes } from './fx-hulls.ts';
-import type { FrameState, KeyBox, ShaderOf, Ship, Stage } from './types.ts';
+import type { FrameState, KeyBox, ShaderOf, Ship, Stage, Value } from './types.ts';
 
 const POOL = 12; // convoy shows 8; the rest covers same-frame turnover
 const FARTHEST = 7;
 const WRECKS = 10;
-
-type Value<T = number> = THREE.IUniform<T>;
 
 /** A material's uniforms before it is cloned and filled: an object may still be null. */
 type Template<U extends Record<string, THREE.IUniform>> = {

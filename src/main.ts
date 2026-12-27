@@ -39,7 +39,8 @@ const BEST_KEY = 'sky-type:last-light:best';
 /** The best flight so far, as stored. `kills` is when each ship was shot. */
 interface Best {
   wpm: number;
-  accuracy: number;
+  /** Written, never read back, so never checked. */
+  accuracy?: number;
   kills: number[];
 }
 
@@ -149,8 +150,11 @@ let calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 function loadBest(): Best | null {
   try {
     // With nothing stored this parses null. What is stored is trusted only as far as the next line.
-    const b = JSON.parse(localStorage.getItem(BEST_KEY) as string) as Best;
-    return Number.isFinite(b?.wpm) && b.kills?.length === seq.length ? b : null;
+    const b = JSON.parse(localStorage.getItem(BEST_KEY) as string) as Partial<Best> | null;
+    // a finite wpm means there is a b
+    return Number.isFinite(b?.wpm) && (b as Partial<Best>).kills?.length === seq.length
+      ? (b as Best)
+      : null;
   } catch {
     return null;
   }
@@ -302,8 +306,10 @@ overlay.setting('mute', !audio.muted);
 addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return; // leave browser shortcuts alone
   if (e.code === 'Tab' && (paused || run.phase === 'ready' || resultsUp)) return; // menus stay reachable
+  // the window and the document have no closest
   const onButton =
-    (e.target as Element).closest?.('button') && (e.code === 'Enter' || e.code === 'Space');
+    (e.target as Partial<Element>).closest?.('button') &&
+    (e.code === 'Enter' || e.code === 'Space');
   if (onButton) {
     e.preventDefault();
     if (!e.repeat) ((e.target as Element).closest('button') as HTMLButtonElement).click();

@@ -26,7 +26,8 @@ const el = (html: string) => {
   return t.content.firstChild as HTMLElement;
 };
 const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
-const esc = (c: string) => (({ '<': '&lt;', '&': '&amp;' }) as Record<string, string>)[c] ?? c;
+const esc = (c: string) =>
+  (({ '<': '&lt;', '&': '&amp;' }) as Record<string, string | undefined>)[c] ?? c;
 
 export function createOverlay(
   root: HTMLElement,
@@ -87,7 +88,7 @@ export function createOverlay(
     $('next').textContent = level.lines[n + 1] ?? ' ';
   }
 
-  const last: Record<string, string> = {};
+  const last: Record<string, string | undefined> = {};
   const set = (id: string, v: string) => {
     if (last[id] !== v) {
       last[id] = v;
