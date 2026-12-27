@@ -144,7 +144,7 @@ export function createAudio({
   music?: number;
   sfx?: number;
 } = {}): GameAudio {
-  // Both stay null until unlock. The casts below are in code that only runs after it.
+  // `ctx` and `g` are null until unlock. The casts below are in code that only runs after it.
   let ctx: BaseAudioContext | null = null,
     g: Graph | null = null,
     session: Session | null = null;

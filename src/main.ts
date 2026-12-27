@@ -148,7 +148,7 @@ let calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function loadBest(): Best | null {
   try {
-    // Nothing stored parses as null. The line after is all that vouches for what was.
+    // With nothing stored this parses null. What is stored is trusted only as far as the next line.
     const b = JSON.parse(localStorage.getItem(BEST_KEY) as string) as Best;
     return Number.isFinite(b?.wpm) && b.kills?.length === seq.length ? b : null;
   } catch {

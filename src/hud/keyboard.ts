@@ -161,7 +161,7 @@ export async function createKeyboardHud({ canvas }: { canvas: HTMLCanvasElement 
       uDim: { value: 1 },
       uPower: { value: 1 },
       uMid: { value: 1 },
-    } satisfies { [K in keyof KeyUniforms]: Value<KeyUniforms[K]['value']> },
+    } satisfies KeyUniforms,
   }) as ShaderOf<KeyUniforms>;
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
