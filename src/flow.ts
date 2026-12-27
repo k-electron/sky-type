@@ -10,12 +10,13 @@ export const LINGER = 0.7; // seconds
 
 export type Stage = 'title' | 'flying' | 'paused' | 'ending' | 'results';
 
-/** What the flow tells the game. Each is called once the stage has changed. */
+/** What the flow tells the game. */
 export interface FlowHooks {
   /** What the current run reports. */
   onRun(...event: RunEvent): void;
-  /** A new run has replaced the last one: put the scene back as it was at first. */
+  /** A new run has replaced the last one and not yet started: put the scene back as at first. */
   onNewRun(): void;
+  /** This and the three below are called once the stage has changed. */
   onLaunch(): void;
   onPause(): void;
   onResume(): void;
@@ -64,7 +65,7 @@ export function createFlow(seq: Target[], hooks: Partial<FlowHooks> = {}): Flow 
   }
 
   function launch() {
-    if (run.phase !== 'ready') newRun(); // the first flight takes the run the title was showing
+    if (run.phase !== 'ready') newRun(); // the first launch takes the run the title was showing
     paused = false;
     run.start();
     hooks.onLaunch?.();

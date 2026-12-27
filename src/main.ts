@@ -219,7 +219,7 @@ function onEvent(...[type, e]: RunEvent) {
     audio.dud({ pan: hand === 'L' ? -0.6 : 0.6 });
   }
   if (type === 'done') {
-    overlay.screen(flow.stage); // no panel yet: clear the text away and let the finale play
+    overlay.screen(flow.stage); // no panel yet: clear the text away and let the ending play
     ascent.reset(calm);
     fireworks.start();
     environment.celebrate();
@@ -399,7 +399,7 @@ function stepFrame(dt: number, wall = dt) {
     if (flow.stage !== 'results') assists.update(dt, run.head, calm);
     boot = Math.min(1, boot + dt / 1.1);
     if (run.phase === 'done') ascent.update(dt);
-    flow.update(dt); // after the flight has moved, so the results find it where it now is
+    flow.update(dt); // after the ascent has moved, so the results find it where it now is
     helpers = flow.stage === 'ending' ? Math.max(0, helpers - dt / 0.4) : 1; // nothing but the view on the way up
     const surge = run.phase === 'playing' && run.pending ? Math.min(1, run.speed / 40) : 0; // the city goes by faster while the convoy catches up
     const want =

@@ -12,11 +12,11 @@ const launched = () => {
 };
 /** Types the rest of the level and lets every shot land, which begins the ending. */
 const finish = (flow: Flow) => {
-  for (const { code } of seq.slice(flow.run.head)) flow.key(code);
+  for (const { code } of seq.slice(flow.run.head + flow.run.pending)) flow.key(code);
   flow.fly(10);
 };
 
-test('pausing during the flight holds it, and resuming carries on', () => {
+test('pausing while flying or in the ending holds it, and resuming carries on', () => {
   const flow = launched();
   const { front } = flow.run; // where the ships are
   flow.key('Escape');
@@ -34,6 +34,7 @@ test('pausing during the flight holds it, and resuming carries on', () => {
 
   // The ending is held just the same.
   finish(flow);
+  assert.equal(flow.run.duds, 0);
   assert.equal(flow.stage, 'ending');
   flow.update(RESULTS_AT - 1);
   flow.pause(); // as when the window loses focus
@@ -98,7 +99,7 @@ test('restarting and flying again both start a fresh run', () => {
 
   finish(flow);
   flow.update(RESULTS_AT + 0.1);
-  flow.update(LINGER + 0.1);
+  flow.update(SKIP_AFTER + 0.1); // long enough to skip the next ending, if the clock were kept
   flow.key('Enter');
   fresh();
 
