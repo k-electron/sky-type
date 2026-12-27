@@ -1,7 +1,8 @@
 import { defineConfig } from 'playwright/test';
 
 // The build that ships, served from dist/ on a port of its own.
-const SMOKE = 'http://127.0.0.1:4319';
+const PORT = 4319;
+const SMOKE = `http://127.0.0.1:${PORT}`;
 
 export default defineConfig({
   testDir: 'test/browser',
@@ -17,7 +18,7 @@ export default defineConfig({
   // Every server here starts whichever project runs, so none of them may depend on another's build.
   webServer: [
     {
-      command: 'pnpm preview --port 4319 --strictPort',
+      command: `pnpm preview --port ${PORT} --strictPort`,
       url: SMOKE,
       reuseExistingServer: false,
     },

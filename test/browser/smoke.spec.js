@@ -8,7 +8,8 @@ test('the shipped build launches and fires a shot', async ({ page }) => {
   page.on('pageerror', (e) => problems.push(e.message));
   page.on('console', (m) => {
     if (!['error', 'warning'].includes(m.type())) return;
-    if (!DRIVER_PERFORMANCE.test(m.text())) problems.push(m.text());
+    if (m.type() === 'warning' && DRIVER_PERFORMANCE.test(m.text())) return;
+    problems.push(m.text());
   });
 
   await page.goto('/');
