@@ -1,0 +1,31 @@
+# Render reads this file from main and applies a change as soon as it is merged. Removing a header
+# or a resource here does not remove it on Render.
+# Undo a bad release by merging a revert: Render's own rollback turns automatic deploys off.
+projects:
+  - name: sky-type
+    environments:
+      - name: production
+        services:
+          - type: web
+            name: sky-type
+            runtime: static # free: a static site has no plan
+            buildCommand: pnpm install --frozen-lockfile && pnpm build
+            staticPublishPath: ./dist
+            autoDeployTrigger: checksPass
+            previews:
+              generation: manual
+            envVars:
+              # The build command installs, so that the lockfile is frozen.
+              - key: SKIP_INSTALL_DEPS
+                value: "true"
+            # Keep these paths from overlapping: Render does not document which rule wins.
+            headers:
+              - path: /assets/*
+                name: Cache-Control
+                value: public, max-age=31536000, immutable
+              - path: /
+                name: Cache-Control
+                value: no-cache
+              - path: /index.html
+                name: Cache-Control
+                value: no-cache
