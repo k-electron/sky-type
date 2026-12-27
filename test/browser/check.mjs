@@ -2,8 +2,8 @@
 //   node test/browser/check.mjs [outDir] [part]      URL=http://127.0.0.1:5173
 // With no part, every part runs at once in its own process.
 import { spawn } from 'node:child_process';
-import { chromium } from 'playwright';
 import { mkdir } from 'node:fs/promises';
+import { chromium } from 'playwright';
 
 const url = process.env.URL ?? 'http://127.0.0.1:5173';
 const [, , out, part] = process.argv;
@@ -457,7 +457,7 @@ if (part === 'finish') {
   await p.waitForFunction(() => window.__sky.ascent.t > 1.6);
   const horizon = await p.evaluate(() => {
     // where the shaders put the horizon, against where the tilted city really has it
-    const { scene, camera, ascent, layout, THREE } = window.__sky;
+    const { scene, camera, ascent, THREE } = window.__sky;
     let u,
       tilt = 0;
     scene.traverse((o) => {

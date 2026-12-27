@@ -376,8 +376,12 @@ export function createAudio({ context = null, music: musicLevel = 1, sfx: sfxLev
     // After a throttled tab, pick up at the present instead of replaying what was missed.
     const due = Math.ceil((now - session.t0) / STEP);
     if (session.step < due - 1) session.step = Math.max(0, due);
-    for (let t; (t = session.t0 + session.step * STEP) < now + LOOKAHEAD; session.step++)
+    let t = session.t0 + session.step * STEP;
+    while (t < now + LOOKAHEAD) {
       scheduleStep(session, session.step, Math.max(t, now));
+      session.step++;
+      t = session.t0 + session.step * STEP;
+    }
   }
 
   // ---- shots ----

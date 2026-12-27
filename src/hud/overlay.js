@@ -1,12 +1,12 @@
 import './overlay.css';
-import { KEY, FINGER_COLORS } from '../layout.js';
+import { FINGER_COLORS, KEY } from '../layout.js';
 
 const el = (html) => {
   const t = document.createElement('template');
   t.innerHTML = html.trim();
   return t.content.firstChild;
 };
-const hex = (n) => '#' + n.toString(16).padStart(6, '0');
+const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
 const esc = (c) => ({ '<': '&lt;', '&': '&amp;' })[c] ?? c;
 
 export function createOverlay(root, { level, on }) {
@@ -31,7 +31,7 @@ export function createOverlay(root, { level, on }) {
     <div class="figs"><div><b id="r-wpm"></b><span>words per minute</span></div><div><b id="r-acc"></b><span>accuracy</span></div><div><b id="r-streak"></b><span>best streak</span></div></div>
     <p id="r-note"></p><button class="go" data-do="again">Press enter to fly again</button></section>`);
   root.append(top, strip, title, pause, results);
-  const $ = (id) => root.querySelector('#' + id);
+  const $ = (id) => root.querySelector(`#${id}`);
   const screens = { title, pause, results };
 
   root.addEventListener('click', (e) => {
@@ -80,7 +80,7 @@ export function createOverlay(root, { level, on }) {
       strip.classList.toggle('off', name !== null);
     },
     resize(layout) {
-      root.style.setProperty('--u', Math.min(layout.u, layout.width / 22) + 'px');
+      root.style.setProperty('--u', `${Math.min(layout.u, layout.width / 22)}px`);
       root.style.setProperty(
         '--strip',
         `${layout.height - layout.vanish.y + layout.height * 0.028}px`,
@@ -106,7 +106,10 @@ export function createOverlay(root, { level, on }) {
         });
       }
       const now = hex(paint(KEY[run.seq[cur].code].color));
-      if (last.now !== now) $('line').style.setProperty('--now', (last.now = now));
+      if (last.now !== now) {
+        last.now = now;
+        $('line').style.setProperty('--now', now);
+      }
       set('wpm', String(run.head > 4 ? Math.round(run.wpm) : 0));
       set('streak', String(run.streak));
       $('bar').style.transform = `scaleX(${run.progress})`;

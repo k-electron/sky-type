@@ -108,7 +108,8 @@ export class Run {
   }
 
   stat(code) {
-    return (this.perKey[code] ??= { hits: 0, time: 0, timed: 0, duds: 0 });
+    this.perKey[code] ??= { hits: 0, time: 0, timed: 0, duds: 0 };
+    return this.perKey[code];
   }
 
   fire() {

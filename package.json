@@ -14,7 +14,8 @@
     "test:browser": "node test/browser/check.mjs && node test/browser/hue.mjs",
     "test": "vitest run",
     "lint": "biome check --error-on-warnings",
-    "format": "biome check --write"
+    "format": "biome check --write",
+    "prepare": "git config blame.ignoreRevsFile ':(optional).git-blame-ignore-revs' || true"
   },
   "dependencies": {
     "@fontsource/geist-mono": "^5.3.1",

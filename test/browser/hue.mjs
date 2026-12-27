@@ -1,6 +1,7 @@
 // Does each ship look like its key's colour? Hides everything but one ship, reads the drawn
 // pixels, and compares their median hue with the finger colour: node test/browser/hue.mjs
 import { chromium } from 'playwright';
+
 const browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'] });
 const p = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
 await p.goto(process.env.URL ?? 'http://127.0.0.1:5173');
@@ -10,7 +11,7 @@ await p.waitForFunction(() => JSON.parse(window.render_game_to_text()).inRange, 
   timeout: 15000,
 });
 const rows = await p.evaluate(async () => {
-  const { renderer, scene, run, seq, convoy, stepFrame, layout } = window.__sky;
+  const { renderer, scene, run, convoy, stepFrame, layout } = window.__sky;
   renderer.setAnimationLoop(null);
   const canvas = document.querySelector('#world');
   const copy = Object.assign(document.createElement('canvas'), {
@@ -34,7 +35,7 @@ const rows = await p.evaluate(async () => {
     if (!run.inRange) continue;
     for (let i = 0; i < 12; i++) stepFrame(1 / 60);
     for (const s of convoy().slice(0, 5)) {
-      const hex = '#' + s.color.toString(16).padStart(6, '0'),
+      const hex = `#${s.color.toString(16).padStart(6, '0')}`,
         at = Math.round(s.ahead);
       const id = `${hex} ${at}${s.code === 'Space' ? ' carrier' : ''}`;
       if (out[id]) continue;
@@ -102,7 +103,7 @@ const rows = await p.evaluate(async () => {
     const [, s, v] = hsv(px[i], px[i + 1], px[i + 2]);
     if (v > 0.2) ss.push(s);
   }
-  out['drained'] = { grey: ss.sort((a, b) => a - b)[Math.floor(ss.length * 0.99)], n: ss.length };
+  out.drained = { grey: ss.sort((a, b) => a - b)[Math.floor(ss.length * 0.99)], n: ss.length };
   return out;
 });
 let bad = 0;

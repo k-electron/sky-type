@@ -1,0 +1,6 @@
+# Commits that only reformat, so `git blame` looks past them. GitHub reads this file by itself;
+# `pnpm install` sets your clone up, or run this once by hand:
+#   git config blame.ignoreRevsFile ':(optional).git-blame-ignore-revs'
+
+# Format everything with Biome
+796e4570e8d8f8a8e1f193ed7771759c5e818df3

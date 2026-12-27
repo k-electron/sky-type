@@ -1,8 +1,10 @@
 // Play to a point and photograph it: node test/browser/shots.mjs OUTDIR '{"size":[1280,720],"dpr":1,"steps":[...]}'
 // steps: {"to":12} type up to ship 12 and wait for it, {"key":"KeyP"}, {"wait":80}, {"shot":"name"},
 //        {"burst":[100,140]} rollover typing at `ms` per key. Skips the title unless "title":true.
-import { chromium } from 'playwright';
+
 import { mkdir } from 'node:fs/promises';
+import { chromium } from 'playwright';
+
 const [, , out, json] = process.argv;
 const { size = [1280, 720], dpr = 1, ms = 90, title = false, steps } = JSON.parse(json);
 await mkdir(out, { recursive: true });

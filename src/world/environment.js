@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { COMMON, CLIP } from './env-glsl.js';
 import { FOV } from '../layout.js';
+import { CLIP, COMMON } from './env-glsl.js';
 
 // A canyon of smooth towers in night mist. The camera never moves: the city streams past it
 // along z, and banking only ever rolls around the view axis, so the vanishing point stays put. Nothing solid comes closer to that axis

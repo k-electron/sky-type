@@ -1,7 +1,9 @@
 // Frame-exact strip of one key press: node test/browser/film.mjs OUTDIR '{"to":12,"key":"KeyI","at":[1,4,8,14,22]}'
 // Plays live up to ship `to`, stops the clock, presses `key`, then steps the game by hand at 60 fps.
-import { chromium } from 'playwright';
+
 import { mkdir } from 'node:fs/promises';
+import { chromium } from 'playwright';
+
 const [, , out, json] = process.argv;
 const { to, key, at, size = [1440, 900], name = key } = JSON.parse(json);
 await mkdir(out, { recursive: true });

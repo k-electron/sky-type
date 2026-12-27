@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RANGE, muzzle } from '../layout.js';
+import { muzzle, RANGE } from '../layout.js';
 import { Pool } from './pool.js';
 
 // Lasers and break-ups. Everything is pooled and moved on the GPU: a spawn writes one
@@ -325,7 +325,7 @@ export function createWeapons({ scene, layout: first }) {
         );
     },
 
-    update(dt, t, s) {
+    update(dt, _t, s) {
       calm = !!s?.calm;
       now += dt;
       uNow.value = now;

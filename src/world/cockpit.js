@@ -6,12 +6,12 @@ import { FOV, muzzle } from '../layout.js';
 // at any aspect ratio and stays clear of the keyboard, the text strip and every ship's path.
 // Greys only: saturated colour belongs to keys, ships and lasers.
 
-const DEPTH = 6.4; // front of the shell: beyond the muzzles (depth 5), nearer than shoot range (12)
 const TAN = Math.tan((FOV * Math.PI) / 360);
 const AROUND = 320; // samples round the window
 
 // Cross-section of the shell, from the edge of the glass outwards: [offset in text units, depth].
 // A rounded lip, a flat, one shallow step, then a slow sweep back past the pilot.
+// The shell stays beyond the muzzles (depth 5) and nearer than shoot range (12).
 const PROFILE = [
   [0, 7.3],
   [0, 6.95],
@@ -255,7 +255,7 @@ export function createCockpit({ scene, layout }) {
     recoil(hand) {
       kick[hand] = 1;
     },
-    update(dt, t, s) {
+    update(dt, _t, s) {
       u.uPass.value += dt * (0.8 + 3 * s.speed + 1.2 * s.heat);
       u.uHeat.value += (s.heat - u.uHeat.value) * Math.min(1, dt * 3);
       u.uDawn.value +=
@@ -267,7 +267,7 @@ export function createCockpit({ scene, layout }) {
         const g = guns[h],
           k = kick[h];
         g.position.copy(g.userData.tip).addScaledVector(g.userData.back, k * 0.07);
-        u['uFlash' + h].value = k;
+        u[`uFlash${h}`].value = k;
         bores[h].color.setRGB(0.05 + 1.5 * k, 0.055 + 1.5 * k, 0.065 + 1.5 * k);
       }
     },

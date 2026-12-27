@@ -1,6 +1,7 @@
 // Cost of one frame, measured directly: headless Chrome paces rAF slowly, so counting frames says nothing.
 // Renders the live mid-level scene repeatedly and forces the GPU to finish each time. Run it on its own.
 import { chromium } from 'playwright';
+
 const browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'] });
 for (const [w, h, dpr] of [
   [1440, 900, 2],

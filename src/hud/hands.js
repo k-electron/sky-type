@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { KEY } from '../layout.js';
-import { FINGERS, MID, girth, solveHand } from './hand-rig.js';
+import { FINGERS, girth, MID, solveHand } from './hand-rig.js';
 
 // A pair of hands resting on the keyboard, seen from above: a hairline outline, and a breath of
 // the finger's colour on the one finger that has work to do. Everything is in board units (1 = one
@@ -287,7 +287,8 @@ export function createHands() {
           rest = s.rests[3];
         const across = Math.max(0, (index[0] - rest[0]) * side);
         const aim = Math.max(0, index[1] - rest[1]) * (0.25 + 1.2 * Math.min(1, across / 1.5) ** 2);
-        const tuck = (s.tuck += (aim - s.tuck) * (1 - Math.exp(-dt / 0.08))); // unhurried, so it never shoots back up
+        s.tuck += (aim - s.tuck) * (1 - Math.exp(-dt / 0.08)); // unhurried, so it never shoots back up
+        const tuck = s.tuck;
         // It also gives way to the other hand's index, which comes right over to it for B.
         const [ox, oy] = sides[1 - n].fingers[3].tip,
           over = Math.min(1, Math.max(0, oy - rest[1]));

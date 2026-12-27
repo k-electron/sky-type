@@ -1,13 +1,13 @@
-import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { createPose, fingerFor, handFor, keyTip, restTip } from '../src/hud/hands.js';
+import { test } from 'vitest';
+import { createAscent, flightAt, RESULTS_AT, SKIP_AFTER } from '../src/ascent.js';
+import { ASSISTS, createAssists, cueIndex, FLICKER, flickerAt } from '../src/assists.js';
 import { FINGERS, solveHand } from '../src/hud/hand-rig.js';
-import { KEYS, KEY, BOARD_W, computeLayout, keyInWorld, worldPerPx, RANGE } from '../src/layout.js';
-import { LEVEL, buildSequence } from '../src/level.js';
+import { createPose, fingerFor, handFor, keyTip, restTip } from '../src/hud/hands.js';
+import { BOARD_W, computeLayout, KEY, KEYS, keyInWorld, RANGE, worldPerPx } from '../src/layout.js';
+import { buildSequence, LEVEL } from '../src/level.js';
 import { Run } from '../src/run.js';
-import { ASSISTS, FLICKER, createAssists, cueIndex, flickerAt } from '../src/assists.js';
 import { buildHulls } from '../src/world/fx-hulls.js';
-import { RESULTS_AT, SKIP_AFTER, createAscent, flightAt } from '../src/ascent.js';
 
 const seqOf = (s) => buildSequence([s]);
 const begin = (s, log = []) => {
@@ -156,7 +156,9 @@ test('however fast the typist, from launch on, shots stay close behind the keys 
   ])
     for (const fps of [120, 60, 30]) {
       const kills = [],
-        run = new Run(buildSequence(LEVEL.lines), (type, e) => type === 'kill' && (kills[e.i] = t));
+        run = new Run(buildSequence(LEVEL.lines), (type, e) => {
+          if (type === 'kill') kills[e.i] = t;
+        });
       const pressed = [],
         gap = 12 / wpm;
       let t = 0,
@@ -216,7 +218,10 @@ test('slow keys: jitter is not coaching, a real struggle is', () => {
   const type = (delay) => {
     const run = begin(LEVEL.lines.join(' '));
     let s = 7;
-    const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    const rnd = () => {
+      s = (s * 16807) % 2147483647;
+      return s / 2147483647;
+    };
     while (run.phase !== 'done') {
       const code = run.expected.code;
       for (let t = 0; t < delay(code) * (0.75 + 0.5 * rnd()); t += 1 / 120) run.update(1 / 120);
@@ -248,7 +253,9 @@ test('hands: home row at rest, and the right fingertip is on the key when its sh
   const names = ['pinky', 'ring', 'middle', 'index', 'thumb'];
   const pose = createPose();
   for (const hand of ['L', 'R'])
-    names.forEach((f, i) => assert.ok(on(restTip(hand, f), homes[hand][i])));
+    names.forEach((f, i) => {
+      assert.ok(on(restTip(hand, f), homes[hand][i]));
+    });
   seq.forEach((s, i) => {
     const who = fingerFor(seq, i),
       key = KEY[s.code];
@@ -365,21 +372,20 @@ test('hand rig: joints glide, never pop, as a fingertip crosses the board; the h
         start.map((v, k) => v + (end[k] - v) * (n / steps)),
       ).fingers[i];
       if (last)
-        joints.forEach((p, j) =>
+        joints.forEach((p, j) => {
           assert.ok(
             gap(p, last[j]) < stride * 4 + 1e-6,
             `${code} joint ${j} step ${n}: ${gap(p, last[j]) / stride}`,
-          ),
-        );
+          );
+        });
       last = joints;
     }
   }
   const [l, r] = ['L', 'R'].map((h) => solveHand(h, rests(h), rests(h)));
-  l.fingers
-    .slice(4)
-    .forEach((f) =>
-      f.joints.forEach(([x, y], j) => assert.ok(gap([13.5 - x, y], r.fingers[4].joints[j]) < 1e-6)),
-    );
+  for (const f of l.fingers.slice(4))
+    f.joints.forEach(([x, y], j) => {
+      assert.ok(gap([13.5 - x, y], r.fingers[4].joints[j]) < 1e-6);
+    });
 });
 
 test('assists: the level loses the keyboard and hands about two thirds in and the colours about three quarters in, at a word', () => {

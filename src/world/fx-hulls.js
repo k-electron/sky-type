@@ -88,7 +88,10 @@ class Hull {
       parts.get(this.part[t]).push(verts);
     }
     let seed = 7;
-    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const rnd = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
     const pieces = [];
     const cut = (tris) => {
       const span = [0, 1].map((k) => {
@@ -120,7 +123,7 @@ class Hull {
           });
           for (let k = 1; k + 1 < kept.length; k++) halves[s].push([kept[0], kept[k], kept[k + 1]]);
         }
-      halves.forEach((h) => h.length && cut(h));
+      for (const h of halves) if (h.length) cut(h);
     };
     for (const tris of parts.values()) cut(tris);
     const out = { position: [], normal: [], aMat: [], aPivot: [], aBit: [] };

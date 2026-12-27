@@ -56,9 +56,6 @@ body {
   gap: calc(var(--u) * 0.6);
   transition: opacity 0.35s;
 }
-.strip:not(.off) {
-  transition-duration: 0.08s;
-} /* there to be read the moment you launch */
 .off {
   opacity: 0;
 }
@@ -96,6 +93,9 @@ body {
   white-space: pre;
   padding: calc(var(--u) * 0.3) calc(var(--u) * 2) calc(var(--u) * 0.24);
 }
+.strip:not(.off) {
+  transition-duration: 0.08s;
+} /* there to be read the moment you launch */
 .strip::before {
   content: "";
   position: absolute;
