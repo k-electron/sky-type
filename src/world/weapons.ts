@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { muzzle, RANGE } from '../layout.ts';
+import { type Hand, type Layout, muzzle, RANGE } from '../layout.ts';
 import { Pool } from './pool.ts';
+import type { FrameState, KeyBox, Stage } from './types.ts';
 
 // Lasers and break-ups. Everything is pooled and moved on the GPU: a spawn writes one
 // instance into a ring buffer, and the shaders work out the rest from its age.
@@ -10,6 +11,23 @@ const BEAMS = 16,
   BURSTS = 48,
   SPARKS = 1400,
   SHARDS = 420;
+
+type Point = { x: number; y: number; z: number };
+
+/** A shot that lands on the ship filling a key. */
+interface Hit extends KeyBox {
+  color: number;
+  hand: Hand;
+  heat?: number;
+  endsWord: boolean;
+}
+
+/** A shot at a key with no ship to take it. */
+interface Dud extends KeyBox {
+  hand: Hand;
+  /** Where the ship in shoot range is, as from keyInWorld, or null while none is. */
+  ship: KeyBox | null;
+}
 
 // Screen-space line from a to b, `wide` world units across at each end.
 const LINE = /* glsl */ `
@@ -135,13 +153,17 @@ void main() {
   gl_FragColor = vec4(vec3(.07, .08, .13) * lit + vHue * edge * 1.5 * (1. - vK) + vHue * .25 * (1. - vK), 1.);
 }`;
 
-export function createWeapons({ scene, layout: first }) {
+export function createWeapons({ scene, layout: first }: Stage) {
   let layout = first,
     now = 0,
     calm = false;
   const uNow = { value: 0 };
   const uShip = { value: new THREE.Vector4(0, -99, 1, 1) }; // the ship a stray shot must pass behind: centre, half size
-  const mat = (vertexShader, fragmentShader, extra) =>
+  const mat = (
+    vertexShader: string,
+    fragmentShader: string,
+    extra?: THREE.ShaderMaterialParameters,
+  ) =>
     new THREE.ShaderMaterial({
       vertexShader,
       fragmentShader,
@@ -197,28 +219,71 @@ export function createWeapons({ scene, layout: first }) {
   const DEAD = new THREE.Color(0.75, 0.13, 0.11);
   const rnd = (a = 1, b = -a) => b + Math.random() * (a - b);
 
-  function beam(from, x, y, z, hue, kind, wide, life, delay = 0) {
+  function beam(
+    from: Point,
+    x: number,
+    y: number,
+    z: number,
+    hue: THREE.Color,
+    kind: number,
+    wide: number,
+    life: number,
+    delay = 0,
+  ) {
     const i = beams.take(now + life + delay);
     beams.a.aA.setXYZ(i, from.x, from.y, from.z);
     beams.a.aB.setXYZ(i, x, y, z);
     beams.a.aHue.setXYZW(i, hue.r, hue.g, hue.b, kind);
     beams.a.aLife.setXYZW(i, now + delay, life, wide, Math.random());
   }
-  function burst(x, y, z, w, h, grow, flash, hue, kind, life) {
+  function burst(
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    grow: number,
+    flash: number,
+    hue: THREE.Color,
+    kind: number,
+    life: number,
+  ) {
     const i = bursts.take(now + life);
     bursts.a.aA.setXYZ(i, x, y, z);
     bursts.a.aSize.setXYZW(i, w, h, grow, flash);
     bursts.a.aHue.setXYZW(i, hue.r, hue.g, hue.b, kind);
     bursts.a.aLife.setXY(i, now, life);
   }
-  function spark(x, y, z, vx, vy, vz, hue, white, life, wide, drag = 6) {
+  function spark(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    hue: THREE.Color,
+    white: number,
+    life: number,
+    wide: number,
+    drag = 6,
+  ) {
     const i = sparks.take(now + life);
     sparks.a.aA.setXYZ(i, x, y, z);
     sparks.a.aV.setXYZ(i, vx, vy, vz);
     sparks.a.aHue.setXYZW(i, hue.r, hue.g, hue.b, white);
     sparks.a.aLife.setXYZW(i, now, life, wide, drag);
   }
-  function shard(x, y, z, vx, vy, vz, hue, life, size) {
+  function shard(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    hue: THREE.Color,
+    life: number,
+    size: number,
+  ) {
     const i = shards.take(now + life);
     const ax = rnd(),
       ay = rnd(),
@@ -232,7 +297,7 @@ export function createWeapons({ scene, layout: first }) {
   }
 
   return {
-    hit({ x, y, w, h, color, hand, heat = 0, endsWord }) {
+    hit({ x, y, w, h, color, hand, heat = 0, endsWord }: Hit) {
       const z = -RANGE;
       c.setHex(color);
       const wide = h * (0.34 + 0.12 * heat) * (endsWord ? 1.25 : 1);
@@ -298,8 +363,7 @@ export function createWeapons({ scene, layout: first }) {
       }
     },
 
-    /** ship: where the ship in shoot range is, as from keyInWorld, or null while none is. */
-    dud({ x, y, h, hand, ship }) {
+    dud({ x, y, h, hand, ship }: Dud) {
       ship
         ? uShip.value.set(ship.x, ship.y, ship.w / 2, ship.h / 2)
         : uShip.value.set(0, -99, 1, 1);
@@ -325,7 +389,7 @@ export function createWeapons({ scene, layout: first }) {
         );
     },
 
-    update(dt, _t, s) {
+    update(dt: number, _t: number, s: FrameState) {
       calm = !!s?.calm;
       now += dt;
       uNow.value = now;
@@ -334,7 +398,7 @@ export function createWeapons({ scene, layout: first }) {
       sparks.flush(now);
       shards.flush(now);
     },
-    resize(next) {
+    resize(next: Layout) {
       layout = next;
     },
   };

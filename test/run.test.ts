@@ -25,7 +25,7 @@ import {
 } from '../src/layout.ts';
 import { buildSequence, LEVEL, type Target } from '../src/level.ts';
 import { Run, type RunEvent } from '../src/run.ts';
-import { buildHulls } from '../src/world/fx-hulls.js';
+import { buildHulls } from '../src/world/fx-hulls.ts';
 
 const keyOf = (code: string) => KEY[code] as Key;
 const seqOf = (s: string) => buildSequence([s]);

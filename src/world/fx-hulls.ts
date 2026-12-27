@@ -9,7 +9,33 @@ import * as THREE from 'three';
 
 export const CARRIER_HALF = 3.32; // carrier half length, in key heights
 
+type Point = [x: number, y: number];
+type Vec3 = [x: number, y: number, z: number];
+/** A polygon at one depth, or swept: a depth for each of its points. */
+type Depth = number | ((x: number, y: number) => number);
+type Ring = [poly: Point[], z: Depth];
+/** Maps a polygon to one side of the ship, or the other. */
+type Side = (poly: Point[]) => Point[];
+/** A vertex of the break-up: position, normal, aMat, and how close it is to a cut. */
+type Vert = number[];
+type Tri = Vert[];
+
+/** A hull's geometry. Its attributes are plain buffers, never interleaved. */
+type HullGeometry = THREE.BufferGeometry<Record<string, THREE.BufferAttribute>>;
+
+export interface HullShapes {
+  whole: HullGeometry;
+  wreck: HullGeometry;
+}
+
 class Hull {
+  // `declare`: the constructor assigns these, and a plain field would define each as undefined first.
+  declare p: number[];
+  declare n: number[];
+  declare m: number[];
+  declare part: number[];
+  declare parts: number;
+
   constructor() {
     this.p = [];
     this.n = [];
@@ -18,7 +44,7 @@ class Hull {
     this.parts = 0;
   }
 
-  tri(a, b, c, mat) {
+  tri(a: Vec3, b: Vec3, c: Vec3, mat: number) {
     const ux = b[0] - a[0],
       uy = b[1] - a[1],
       uz = b[2] - a[2];
@@ -41,10 +67,10 @@ class Hull {
   }
 
   /** Join polygons (counter-clockwise seen from the front) from back to front, then cap the front. */
-  loft(rings, mats, cap = 0) {
+  loft(rings: Ring[], mats: number[], cap = 0) {
     this.parts++; // every loft is a part of its own when the ship breaks up
     // a ring's depth is a number, or a function of x and y for swept shapes
-    const at = ([x, y], z) => [x, y, typeof z === 'function' ? z(x, y) : z];
+    const at = ([x, y]: Point, z: Depth): Vec3 => [x, y, typeof z === 'function' ? z(x, y) : z];
     for (let r = 0; r + 1 < rings.length; r++) {
       const [A, za] = rings[r],
         [B, zb] = rings[r + 1];
@@ -58,15 +84,15 @@ class Hull {
         this.tri(a, c, d, mats[r] ?? 0);
       }
     }
-    const [F, z] = rings.at(-1);
+    const [F, z] = rings.at(-1) as Ring;
     for (let i = 1; i + 1 < F.length; i++) this.tri(at(F[0], z), at(F[i], z), at(F[i + 1], z), cap);
     return this;
   }
 
   /** Same shape on both sides. fn gets a point mapper that keeps the winding right. */
-  mirror(fn) {
+  mirror(fn: (m: Side) => void) {
     fn((poly) => poly);
-    fn((poly) => poly.map(([x, y]) => [-x, y]).reverse());
+    fn((poly) => poly.map(([x, y]): Point => [-x, y]).reverse());
     return this;
   }
 
@@ -75,8 +101,8 @@ class Hull {
    * across. Built before geometry(), in the hull's own units. aPivot is the middle of the piece,
    * aBit three random numbers per piece and how close a point is to a cut, where metal glows.
    */
-  wreck(limit) {
-    const parts = new Map();
+  wreck(limit: number) {
+    const parts = new Map<number, Tri[]>();
     for (let t = 0; t < this.m.length; t += 3) {
       const verts = [0, 1, 2].map((k) => [
         ...this.p.slice((t + k) * 3, (t + k) * 3 + 3),
@@ -85,15 +111,15 @@ class Hull {
         0,
       ]);
       if (!parts.has(this.part[t])) parts.set(this.part[t], []);
-      parts.get(this.part[t]).push(verts);
+      (parts.get(this.part[t]) as Tri[]).push(verts);
     }
     let seed = 7;
     const rnd = () => {
       seed = (seed * 16807) % 2147483647;
       return seed / 2147483647;
     };
-    const pieces = [];
-    const cut = (tris) => {
+    const pieces: Tri[][] = [];
+    const cut = (tris: Tri[]) => {
       const span = [0, 1].map((k) => {
         const v = tris.flat().map((q) => q[k]);
         return [Math.min(...v), Math.max(...v)];
@@ -108,11 +134,11 @@ class Hull {
       const at = lo + (hi - lo) * (0.42 + 0.16 * rnd()),
         tilt = (rnd() - 0.5) * 0.7,
         mid = (span[1 - axis][0] + span[1 - axis][1]) / 2;
-      const side = (q) => q[axis] - at - (q[1 - axis] - mid) * tilt;
-      const halves = [[], []];
+      const side = (q: Vert) => q[axis] - at - (q[1 - axis] - mid) * tilt;
+      const halves: [Tri[], Tri[]] = [[], []];
       for (const tri of tris)
         for (const s of [0, 1]) {
-          const kept = [];
+          const kept: Vert[] = [];
           tri.forEach((a, k) => {
             const b = tri[(k + 1) % 3],
               da = side(a) * (s ? 1 : -1),
@@ -126,7 +152,13 @@ class Hull {
       for (const h of halves) if (h.length) cut(h);
     };
     for (const tris of parts.values()) cut(tris);
-    const out = { position: [], normal: [], aMat: [], aPivot: [], aBit: [] };
+    const out: Record<'position' | 'normal' | 'aMat' | 'aPivot' | 'aBit', number[]> = {
+      position: [],
+      normal: [],
+      aMat: [],
+      aPivot: [],
+      aBit: [],
+    };
     for (const tris of pieces) {
       const all = tris.flat(),
         pivot = [0, 1, 2].map((k) => {
@@ -142,15 +174,21 @@ class Hull {
         out.aBit.push(...bit, q[7]);
       }
     }
-    const g = new THREE.BufferGeometry();
+    const g: HullGeometry = new THREE.BufferGeometry();
     for (const [name, list] of Object.entries(out))
-      g.setAttribute(name, new THREE.Float32BufferAttribute(list, { aMat: 1, aBit: 4 }[name] ?? 3));
+      g.setAttribute(
+        name,
+        new THREE.Float32BufferAttribute(
+          list,
+          ({ aMat: 1, aBit: 4 } as Record<string, number | undefined>)[name] ?? 3,
+        ),
+      );
     g.userData.pieces = pieces.length;
     return g;
   }
 
   geometry(scaleX = 1) {
-    const g = new THREE.BufferGeometry();
+    const g: HullGeometry = new THREE.BufferGeometry();
     if (scaleX !== 1)
       for (let i = 0; i < this.p.length; i += 3) {
         this.p[i] *= scaleX;
@@ -165,7 +203,7 @@ class Hull {
 }
 
 /** Rectangle with cut corners. */
-const plate = (cx, cy, hw, hh, c) => [
+const plate = (cx: number, cy: number, hw: number, hh: number, c: number): Point[] => [
   [cx + hw, cy + hh - c],
   [cx + hw - c, cy + hh],
   [cx - hw + c, cy + hh],
@@ -175,13 +213,13 @@ const plate = (cx, cy, hw, hh, c) => [
   [cx + hw - c, cy - hh],
   [cx + hw, cy - hh + c],
 ];
-const disc = (cx, cy, r, n = 8, sy = 1) =>
-  Array.from({ length: n }, (_, i) => {
+const disc = (cx: number, cy: number, r: number, n = 8, sy = 1) =>
+  Array.from({ length: n }, (_, i): Point => {
     const a = ((i + 0.5) / n) * Math.PI * 2;
     return [cx + Math.cos(a) * r, cy + Math.sin(a) * r * sy];
   });
 
-function eye(h, x, y, r, z, n = 8, sy = 1) {
+function eye(h: Hull, x: number, y: number, r: number, z: number, n = 8, sy = 1) {
   h.loft(
     [
       [disc(x, y, r * 1.45, n, sy), z - 0.1],
@@ -193,14 +231,20 @@ function eye(h, x, y, r, z, n = 8, sy = 1) {
   );
 }
 
-const inset = (poly, k) => {
+const inset = (poly: Point[], k: number) => {
   const cx = poly.reduce((a, p) => a + p[0], 0) / poly.length,
     cy = poly.reduce((a, p) => a + p[1], 0) / poly.length;
-  return poly.map(([x, y]) => [cx + (x - cx) * k, cy + (y - cy) * k]);
+  return poly.map(([x, y]): Point => [cx + (x - cx) * k, cy + (y - cy) * k]);
 };
 
 /** A wing: thin convex plate whose whole bevelled rim is lit. */
-const wing = (h, poly, z, rim = 0.72, thick = 0.1) =>
+const wing = (
+  h: Hull,
+  poly: Point[],
+  z: (x: number, y: number) => number,
+  rim = 0.72,
+  thick = 0.1,
+) =>
   h.loft(
     [
       [inset(poly, 0.9), (x, y) => z(x, y) - thick * 2],
@@ -271,7 +315,8 @@ function talon() {
 /** Raptor: four blades raked forward into an X, tips reaching for the corners. */
 function raptor() {
   const h = new Hull();
-  const rake = (x, y) => Math.min(0, (Math.max(Math.abs(x), Math.abs(y)) - 0.5) * 1.1); // tips lead, roots trail
+  const rake = (x: number, y: number) =>
+    Math.min(0, (Math.max(Math.abs(x), Math.abs(y)) - 0.5) * 1.1); // tips lead, roots trail
   h.mirror((m) => {
     wing(
       h,
@@ -317,12 +362,12 @@ function crescent() {
   const h = new Hull();
   const END = (150 * Math.PI) / 180,
     STEPS = 10; // 15 degrees each, so one rib lands exactly on the widest point
-  const rib = (side, k) => {
+  const rib = (side: number, k: number) => {
     const a = END * k;
     const ox = Math.sin(a) * 0.5 * side,
       oy = Math.cos(a) * 0.5 * (a > Math.PI / 2 ? 1 / 0.8660254 : 1);
     const t = 0.6 * (1 - k ** 1.6) + 0.015;
-    const on = (f, z) => [ox * (1 - t * f), oy * (1 - t * f), z];
+    const on = (f: number, z: number): Vec3 => [ox * (1 - t * f), oy * (1 - t * f), z];
     const lift = 0.16 * (1 - k * 0.8);
     return [on(0, 0), on(0.24, lift), on(0.76, lift), on(1, 0), on(0.5, -0.45 * (1 - k * 0.7))];
   };
@@ -440,8 +485,8 @@ function carrier() {
 }
 
 /** Each ship whole and, as `wreck`, in pieces. A wreck is in key heights both ways, not stretched to its key. */
-export function buildHulls() {
-  const both = (h, limit, scaleX) => {
+export function buildHulls(): { small: HullShapes[]; wide: HullShapes } {
+  const both = (h: Hull, limit: number, scaleX?: number) => {
     const wreck = h.wreck(limit);
     return { whole: h.geometry(scaleX), wreck };
   };

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { FOV, muzzle } from '../layout.ts';
+import { FOV, type Hand, type Layout, muzzle } from '../layout.ts';
+import type { FrameState, Stage } from './types.ts';
 
 // The pilot's side of the glass: one smooth dark shell around a visor-shaped window, and two
 // slim guns. Its outline is laid out in screen px and unprojected, so it closes around the HUD
@@ -8,6 +9,11 @@ import { FOV, muzzle } from '../layout.ts';
 
 const TAN = Math.tan((FOV * Math.PI) / 360);
 const AROUND = 320; // samples round the window
+
+/** A gun, muzzle at its origin, remembering where it rests and which way it kicks. */
+interface Gun extends THREE.Group {
+  userData: { tip: THREE.Vector3; back: THREE.Vector3 };
+}
 
 // Cross-section of the shell, from the edge of the glass outwards: [offset in text units, depth].
 // A rounded lip, a flat, one shallow step, then a slow sweep back past the pilot.
@@ -71,7 +77,7 @@ void main() {
   gl_FragColor = vec4(c, 1.);
 }`;
 
-export function createCockpit({ scene, layout }) {
+export function createCockpit({ scene, layout }: Stage) {
   const root = new THREE.Group();
   scene.add(root);
   const u = {
@@ -82,7 +88,7 @@ export function createCockpit({ scene, layout }) {
     uFlashR: { value: 0 },
     uMuzzle: { value: new THREE.Vector3(4, -0.6, -5) },
   };
-  const skin = (r, g, b, gloss, shell) =>
+  const skin = (r: number, g: number, b: number, gloss: number, shell: number) =>
     new THREE.ShaderMaterial({
       vertexShader: vert,
       fragmentShader: frag,
@@ -101,32 +107,33 @@ export function createCockpit({ scene, layout }) {
     R: new THREE.MeshBasicMaterial({ color: 0 }),
   };
 
-  const guns = { L: null, R: null };
+  const guns: Record<Hand, Gun | null> = { L: null, R: null }; // build() makes them
   const kick = { L: 0, R: 0 };
   let l = layout;
 
   /** px on screen -> point at depth d */
-  const at = (x, y, d) => {
+  const at = (x: number, y: number, d: number) => {
     const k = (2 * d * TAN) / l.height;
     return new THREE.Vector3((x - l.width / 2) * k, (l.vanish.y - y) * k, -d);
   };
 
   /** The window's left half in px, top centre to bottom centre. Convex, so offsets never cross. */
-  function visor(s) {
+  function visor(s: number) {
     const { width: W, height: H, board, u: key } = l;
     const mid = W / 2,
       top = H * 0.02,
       side = W * 0.011,
       low = board.top + board.h;
-    const V = (x, y) => new THREE.Vector2(x, y);
-    const bend = (a, b, c, d) => new THREE.CubicBezierCurve(a, b, c, d);
+    const V = (x: number, y: number) => new THREE.Vector2(x, y);
+    const bend = (a: THREE.Vector2, b: THREE.Vector2, c: THREE.Vector2, d: THREE.Vector2) =>
+      new THREE.CubicBezierCurve(a, b, c, d);
     // the corners cut in just far enough to stand behind the two stats
     const c = V(s * 2.95, s * 2.02),
       run = V(0.89, -0.45);
     const shoulder = V(side, Math.max(H * 0.4, s * 4.6)),
       hip = V(side, H * 0.62);
     const toe = V(board.left - key * 0.1, low + H * 0.013);
-    const path = new THREE.CurvePath();
+    const path = new THREE.CurvePath<THREE.Vector2>();
     path.add(
       bend(
         V(mid, top),
@@ -156,7 +163,7 @@ export function createCockpit({ scene, layout }) {
     return path;
   }
 
-  function shell(s) {
+  function shell(s: number) {
     const half = visor(s).getSpacedPoints(AROUND / 2); // top centre .. bottom centre
     const loop = [
       ...half,
@@ -167,9 +174,9 @@ export function createCockpit({ scene, layout }) {
     ];
     const n = loop.length,
       rows = PROFILE.length;
-    const pos = [],
-      look = [],
-      index = [];
+    const pos: number[] = [],
+      look: number[] = [],
+      index: number[] = [];
     loop.forEach((p, i) => {
       const a = loop[(i + n - 1) % n],
         b = loop[(i + 1) % n];
@@ -193,7 +200,7 @@ export function createCockpit({ scene, layout }) {
     return g;
   }
 
-  const add = (geo, mat, parent = root) => {
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D = root) => {
     const m = new THREE.Mesh(geo, mat);
     m.frustumCulled = false;
     parent.add(m);
@@ -216,17 +223,17 @@ export function createCockpit({ scene, layout }) {
   ];
 
   function build() {
-    root.traverse((o) => o.geometry?.dispose());
+    root.traverse((o) => (o as Partial<THREE.Mesh>).geometry?.dispose()); // the meshes have one
     root.clear();
     const s = Math.min(l.u, l.width / 22); // matches the overlay's text unit
     add(shell(s), shellMat);
     // The tip is exactly the muzzle the lasers leave from.
-    for (const hand of ['L', 'R']) {
+    for (const hand of ['L', 'R'] as const) {
       const tip = new THREE.Vector3().copy(muzzle(l, hand));
       const out = hand === 'L' ? -1 : 1,
         k = 5 * TAN;
       const tail = new THREE.Vector3(tip.x + out * k * 0.22, tip.y - k * 0.26, tip.z + 1.2);
-      const g = new THREE.Group();
+      const g = new THREE.Group() as Gun; // userData follows
       g.position.copy(tip);
       g.lookAt(tail); // local +z runs back along the barrel
       const turned = new THREE.LatheGeometry(
@@ -248,23 +255,23 @@ export function createCockpit({ scene, layout }) {
   }
 
   const cockpit = {
-    resize(next) {
+    resize(next: Layout) {
       l = next;
       build();
     },
-    recoil(hand) {
+    recoil(hand: Hand) {
       kick[hand] = 1;
     },
-    update(dt, _t, s) {
+    update(dt: number, _t: number, s: FrameState) {
       u.uPass.value += dt * (0.8 + 3 * s.speed + 1.2 * s.heat);
       u.uHeat.value += (s.heat - u.uHeat.value) * Math.min(1, dt * 3);
       u.uDawn.value +=
         ((s.phase === 'done' ? 1 - 0.75 * s.ascent.space : 0) - u.uDawn.value) *
         Math.min(1, dt * 1.6);
-      for (const h of ['L', 'R']) {
+      for (const h of ['L', 'R'] as const) {
         kick[h] *= Math.exp(-dt / 0.032);
         if (kick[h] < 0.004) kick[h] = 0;
-        const g = guns[h],
+        const g = guns[h] as Gun,
           k = kick[h];
         g.position.copy(g.userData.tip).addScaledVector(g.userData.back, k * 0.07);
         u[`uFlash${h}`].value = k;
