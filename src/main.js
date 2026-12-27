@@ -17,11 +17,11 @@ import { createOverlay } from './hud/overlay.js';
 import { computeLayout, depthAt, FOV, KEY, keyInWorld, muzzle } from './layout.ts';
 import { buildSequence, LEVEL } from './level.ts';
 import { Run } from './run.ts';
-import { createCockpit } from './world/cockpit.js';
-import { createEnvironment } from './world/environment.js';
-import { createFireworks } from './world/fireworks.js';
-import { createFleet } from './world/ships.js';
-import { createWeapons } from './world/weapons.js';
+import { createCockpit } from './world/cockpit.ts';
+import { createEnvironment } from './world/environment.ts';
+import { createFireworks } from './world/fireworks.ts';
+import { createFleet } from './world/ships.ts';
+import { createWeapons } from './world/weapons.ts';
 
 const LOOKAHEAD = 7; // ships visible behind the one in range
 const BEST_KEY = 'sky-type:last-light:best';

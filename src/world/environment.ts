@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { FOV } from '../layout.ts';
-import { CLIP, COMMON } from './env-glsl.js';
+import { FOV, type Layout } from '../layout.ts';
+import { CLIP, COMMON } from './env-glsl.ts';
+import type { FrameState, Stage } from './types.ts';
 
 // A canyon of smooth towers in night mist. The camera never moves: the city streams past it
 // along z, and banking only ever rolls around the view axis, so the vanishing point stays put. Nothing solid comes closer to that axis
@@ -10,14 +11,18 @@ const LENGTH = 1900; // the city repeats after this many units
 const WALL = 72; // half-width of the canyon
 const STREET = -78;
 
-const rng = (seed) => () => {
+const rng = (seed: number) => () => {
   seed = (seed + 0x6d2b79f5) | 0;
   let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
   t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 
-const instanced = (base, attrs, count) => {
+const instanced = (
+  base: THREE.BufferGeometry,
+  attrs: Record<string, [data: number[], size: number]>,
+  count: number,
+) => {
   const g = new THREE.InstancedBufferGeometry();
   g.index = base.index;
   for (const k in base.attributes) g.setAttribute(k, base.attributes[k]);
@@ -318,7 +323,7 @@ void main() {
   gl_FragColor = vec4(c * vA * mix(.07, 1., smoothstep(-.02, .32, q.y)) * smoothstep(.10, .55, length(q)) * (.30 + .30 * uStreak + .75 * uHeat * uHeat) * (1. - .8 * uDawn), 1.);
 }`;
 
-export function createEnvironment({ scene, layout }) {
+export function createEnvironment({ scene, layout }: Stage) {
   const root = new THREE.Group(); // rolls about the view axis
   const nose = new THREE.Group(); // pitches
   const city = new THREE.Group(); // drops away as we climb
@@ -345,9 +350,12 @@ export function createEnvironment({ scene, layout }) {
     uTravel: { value: 0 },
     uBlack: { value: 0 },
   };
-  const make = (vertexShader, fragmentShader, extra = {}) =>
-    new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms: shared, ...extra });
-  const add = (geo, mat, order) => {
+  const make = (
+    vertexShader: string,
+    fragmentShader: string,
+    extra: THREE.ShaderMaterialParameters = {},
+  ) => new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms: shared, ...extra });
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, order: number) => {
     const m = new THREE.Mesh(geo, mat);
     m.frustumCulled = false;
     m.renderOrder = order;
@@ -383,13 +391,13 @@ export function createEnvironment({ scene, layout }) {
 
   // Unit prism with a squircle footprint, so towers have no hard corners at any proportion.
   function monolith(seg = 44, n = 5) {
-    const pos = [],
-      nor = [],
-      uv = [],
-      idx = [],
-      ring = [];
-    const p = (v) => Math.sign(v) * Math.abs(v) ** (2 / n),
-      g = (v) => Math.sign(v) * Math.abs(v * 2) ** (n - 1);
+    const pos: number[] = [],
+      nor: number[] = [],
+      uv: number[] = [],
+      idx: number[] = [],
+      ring: [x: number, z: number, run: number][] = [];
+    const p = (v: number) => Math.sign(v) * Math.abs(v) ** (2 / n),
+      g = (v: number) => Math.sign(v) * Math.abs(v * 2) ** (n - 1);
     let run = 0;
     for (let i = 0; i <= seg; i++) {
       const a = (i / seg) * Math.PI * 2,
@@ -431,10 +439,19 @@ export function createEnvironment({ scene, layout }) {
   // towers
   {
     const r = rng(7),
-      pos = [],
-      size = [],
-      seed = [];
-    const push = (x, bottom, topY, z, w, d, s, b = 0) => {
+      pos: number[] = [],
+      size: number[] = [],
+      seed: number[] = [];
+    const push = (
+      x: number,
+      bottom: number,
+      topY: number,
+      z: number,
+      w: number,
+      d: number,
+      s: number,
+      b = 0,
+    ) => {
       pos.push(x, (bottom + topY) / 2, z);
       size.push(w, topY - bottom, d);
       seed.push(s, b);
@@ -478,9 +495,9 @@ export function createEnvironment({ scene, layout }) {
   // light blades standing off the canyon walls, and now and then a pane of drifting light
   {
     const r = rng(23),
-      pos = [],
-      size = [],
-      look = [];
+      pos: number[] = [],
+      size: number[] = [],
+      look: number[] = [];
     for (const side of [-1, 1])
       for (let z = 20; z < LENGTH; z += 44 + r() * 58) {
         const pane = r() < 0.24;
@@ -508,9 +525,9 @@ export function createEnvironment({ scene, layout }) {
   // traffic: a few busy lanes per side plus the road far below
   {
     const r = rng(41),
-      pos = [],
-      lane = [];
-    const lanes = [];
+      pos: number[] = [],
+      lane: number[] = [];
+    const lanes: [x: number, y: number, dir: number, count: number][] = [];
     for (const side of [-1, 1]) {
       lanes.push(
         [side * 34, 24, side, 46],
@@ -555,11 +572,11 @@ export function createEnvironment({ scene, layout }) {
   }
 
   // rain. Every drop stays further from the view axis than any ship, so none crosses one.
-  let rain;
+  let rain: THREE.LineSegments;
   {
     const r = rng(77),
-      pos = [],
-      drop = [];
+      pos: number[] = [],
+      drop: number[] = [];
     for (let i = 0; i < 300; i++) {
       const d = [r() * Math.PI * 2, 15 + r() ** 0.7 * 60, r() * 260, 0.7 + r() * 0.6];
       for (const end of [0, 1]) {
@@ -604,7 +621,7 @@ export function createEnvironment({ scene, layout }) {
   const echo = new THREE.Color(0),
     hue = new THREE.Color();
   const env = {
-    resize(l) {
+    resize(l: Layout) {
       shared.uAspect.value = l.width / l.height;
       shared.uAxis.value = 1 - 2 * (l.vanish.y / l.height);
     },
@@ -618,10 +635,10 @@ export function createEnvironment({ scene, layout }) {
       shared.uBlack.value = 1;
     },
     /** A kill lights the wet street and the mist in its own colour, more so on a streak. */
-    hit(color, heat) {
+    hit(color: number, heat: number) {
       echo.lerp(hue.setHex(color).multiplyScalar(0.25 + 0.75 * heat), 0.5);
     },
-    update(dt, t, s) {
+    update(dt: number, t: number, s: FrameState) {
       if (s.phase === 'intro' || s.phase === 'ready') dawning = false;
       dawn = Math.max(0, Math.min(1, dawn + (dawning ? dt / 2 : -dt / 0.7)));
       const up = s.ascent,
