@@ -13,21 +13,26 @@ const launched = () => {
 /** Types the rest of the level and lets every shot land, which begins the ending. */
 const finish = (flow: Flow) => {
   for (const { code } of seq.slice(flow.run.head)) flow.key(code);
-  flow.run.update(10);
+  flow.fly(10);
 };
 
 test('pausing during the flight holds it, and resuming carries on', () => {
   const flow = launched();
+  const { front } = flow.run; // where the ships are
   flow.key('Escape');
   assert.equal(flow.stage, 'paused');
+  flow.fly(1);
+  assert.equal(flow.run.front, front);
   flow.key('KeyA'); // the level's first letter, which does nothing while paused
   assert.equal(flow.run.pending, 0);
   flow.key('Enter');
   assert.equal(flow.stage, 'flying');
+  flow.fly(1 / 60);
+  assert.ok(flow.run.front > front);
   flow.key('KeyA');
   assert.equal(flow.run.pending, 1);
 
-  // The flight that follows the last shot is held just the same.
+  // The ending is held just the same.
   finish(flow);
   assert.equal(flow.stage, 'ending');
   flow.update(RESULTS_AT - 1);
@@ -86,7 +91,7 @@ test('restarting and flying again both start a fresh run', () => {
   };
   flow.key('KeyA');
   flow.key('KeyA'); // a mistake
-  flow.run.update(10);
+  flow.fly(10);
   flow.pause();
   flow.launch(); // the pause menu's restart
   fresh();

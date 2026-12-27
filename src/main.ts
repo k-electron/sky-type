@@ -395,7 +395,7 @@ function stepFrame(dt: number, wall = dt) {
   const paused = flow.stage === 'paused';
   if (!paused) {
     clock += dt;
-    run.update(dt, wall);
+    flow.fly(dt, wall);
     if (flow.stage !== 'results') assists.update(dt, run.head, calm);
     boot = Math.min(1, boot + dt / 1.1);
     if (run.phase === 'done') ascent.update(dt);

@@ -34,7 +34,9 @@ export interface Flow {
   launch(): void;
   pause(): void;
   resume(): void;
-  /** dt: seconds of game time, to be passed on once the run has had them. */
+  /** Moves the run's ships on, unless paused. As `Run.update`: dt may be clamped, clock is not. */
+  fly(dt: number, clock?: number): void;
+  /** Times the ending and the results. dt: the same as `fly` had, once the scene has moved. */
   update(dt: number): void;
 }
 
@@ -112,6 +114,9 @@ export function createFlow(seq: Target[], hooks: Partial<FlowHooks> = {}): Flow 
     launch,
     pause,
     resume,
+    fly(dt, clock) {
+      if (!paused) run.update(dt, clock);
+    },
     update(dt) {
       const now = stage();
       if (now !== 'ending' && now !== 'results') return;
