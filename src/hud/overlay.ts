@@ -1,13 +1,11 @@
 import './overlay.css';
+import type { Stage } from '../flow.ts';
 import { FINGER_COLORS, KEY, type Key, type Layout } from '../layout.ts';
 import type { Level } from '../level.ts';
 import type { Run } from '../run.ts';
 
 /** What a button does, by its `data-do`. */
 export type Action = 'start' | 'again' | 'resume' | 'restart' | 'mute' | 'calm';
-
-/** What is showing over the game. 'ending' has no panel: the finale plays with the text cleared. */
-export type Screen = 'title' | 'pause' | 'results' | 'ending' | null;
 
 export interface Results {
   wpm: number;
@@ -55,7 +53,7 @@ export function createOverlay(
     <p id="r-note"></p><button class="go" data-do="again">Press enter to fly again</button></section>`);
   root.append(top, strip, title, pause, results);
   const $ = (id: string) => root.querySelector(`#${id}`) as HTMLElement;
-  const screens = { title, pause, results };
+  const screens = { title, paused: pause, results };
 
   root.addEventListener('click', (e) => {
     const b = (e.target as Element).closest<HTMLElement>('[data-do]');
@@ -97,10 +95,11 @@ export function createOverlay(
   };
 
   return {
-    screen(name: Screen) {
-      for (const [k, s] of Object.entries(screens)) s.classList.toggle('on', k === name);
-      top.classList.toggle('off', name === 'title' || name === 'results' || name === 'ending');
-      strip.classList.toggle('off', name !== null);
+    /** What goes over the game at this stage. The ending has no panel: the text is just cleared. */
+    screen(stage: Stage) {
+      for (const [k, s] of Object.entries(screens)) s.classList.toggle('on', k === stage);
+      top.classList.toggle('off', stage === 'title' || stage === 'results' || stage === 'ending');
+      strip.classList.toggle('off', stage !== 'flying');
     },
     resize(layout: Layout) {
       root.style.setProperty('--u', `${Math.min(layout.u, layout.width / 22)}px`);
